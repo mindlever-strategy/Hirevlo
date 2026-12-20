@@ -1,0 +1,5 @@
+# Adds the AWS integrations used by staging. Compiled to requirements-staging.txt.
+-r requirements.in
+boto3>=1.40,<2
+# Verifies Amazon SNS signatures on SES delivery and reply events.
+cryptography>=44,<50

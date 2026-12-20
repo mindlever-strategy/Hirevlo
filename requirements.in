@@ -1,0 +1,16 @@
+# Runtime dependencies of the FastAPI app: the allowed version ranges.
+# Edit ranges here, never in the compiled requirements*.txt files, then run .\staging\Update-Locks.ps1.
+fastapi>=0.135,<1
+uvicorn>=0.45,<1
+python-multipart>=0.0.20,<1
+pypdfium2>=4.30,<6
+Pillow>=11,<13
+# The screening agent (backend/interview_mvp/agents). Imported only when INTERVIEW_SCREENING_MODE is shadow or agent.
+# Swap the checkpoint store for langgraph-checkpoint-postgres once the database moves to PostgreSQL.
+langgraph>=1.2,<2
+langchain-aws>=1.10,<2
+langgraph-checkpoint-sqlite>=3.2,<4
+# Postgres-backed agent checkpoints (INTERVIEW_AGENT_CHECKPOINTER=postgres), used once the database is PostgreSQL.
+langgraph-checkpoint-postgres>=3.1,<4
+# PostgreSQL (INTERVIEW_DATABASE_URL). Imported only when that is set; SQLite needs none of it. See docs/postgres-and-blob-storage.md.
+psycopg[binary,pool]>=3.2,<4
