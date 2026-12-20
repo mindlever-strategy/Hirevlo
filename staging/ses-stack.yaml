@@ -1,0 +1,237 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Phase 1 controlled SES delivery and reply events for the Interview Management System.
+
+Parameters:
+  ReceivingDomain:
+    Type: String
+    Description: Verified receiving subdomain dedicated to candidate replies.
+    AllowedPattern: '[A-Za-z0-9.-]+'
+  ResourcePrefix:
+    Type: String
+    Default: interview-mvp-stage
+    AllowedPattern: '[a-z][a-z0-9-]{2,35}'
+  ExistingReceiptRuleSet:
+    Type: String
+    Default: ''
+    Description: Current active rule set, if one exists. Leave blank for a new inactive set.
+  InboundRetentionDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    MaxValue: 365
+    Description: Days to keep raw inbound reply MIME in S3. The app stores each reply's text when it arrives, so the raw copy is only needed for evidence and troubleshooting.
+
+Conditions:
+  CreateReceiptRuleSet: !Equals [!Ref ExistingReceiptRuleSet, '']
+
+Resources:
+  OutboundTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${ResourcePrefix}-outbound'
+      SignatureVersion: '2'
+  InboundTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${ResourcePrefix}-inbound'
+      SignatureVersion: '2'
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ResourcePrefix}-events-dlq'
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+  EventQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ResourcePrefix}-events'
+      VisibilityTimeout: 120
+      ReceiveMessageWaitTimeSeconds: 5
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 5
+  QueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref EventQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt EventQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn:
+                  - !Ref OutboundTopic
+                  - !Ref InboundTopic
+  OutboundSubscription:
+    Type: AWS::SNS::Subscription
+    DependsOn: QueuePolicy
+    Properties:
+      TopicArn: !Ref OutboundTopic
+      Protocol: sqs
+      Endpoint: !GetAtt EventQueue.Arn
+      RawMessageDelivery: false
+  InboundSubscription:
+    Type: AWS::SNS::Subscription
+    DependsOn: QueuePolicy
+    Properties:
+      TopicArn: !Ref InboundTopic
+      Protocol: sqs
+      Endpoint: !GetAtt EventQueue.Arn
+      RawMessageDelivery: false
+  OutboundConfiguration:
+    Type: AWS::SES::ConfigurationSet
+    Properties:
+      Name: !Sub '${ResourcePrefix}-outbound'
+  OutboundTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref OutboundTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ses.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref OutboundTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/${ResourcePrefix}-outbound'
+  OutboundDestination:
+    Type: AWS::SES::ConfigurationSetEventDestination
+    DependsOn:
+      - OutboundSubscription
+      - OutboundTopicPolicy
+    Properties:
+      ConfigurationSetName: !Ref OutboundConfiguration
+      EventDestination:
+        Name: controlled-delivery
+        Enabled: true
+        MatchingEventTypes:
+          - SEND
+          - REJECT
+          - BOUNCE
+          - COMPLAINT
+          - DELIVERY
+          - RENDERING_FAILURE
+          - DELIVERY_DELAY
+        SnsDestination:
+          TopicARN: !Ref OutboundTopic
+  NewReceiptRuleSet:
+    Type: AWS::SES::ReceiptRuleSet
+    Condition: CreateReceiptRuleSet
+    Properties:
+      RuleSetName: !Sub '${ResourcePrefix}-receipt'
+  InboundBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireRawInboundReplies
+            Status: Enabled
+            Prefix: inbound/
+            ExpirationInDays: !Ref InboundRetentionDays
+  InboundBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref InboundBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ses.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub '${InboundBucket.Arn}/inbound/*'
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !Sub
+                  - 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/${RuleSet}:receipt-rule/${ResourcePrefix}-reply'
+                  - RuleSet: !If [CreateReceiptRuleSet, !Sub '${ResourcePrefix}-receipt', !Ref ExistingReceiptRuleSet]
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt InboundBucket.Arn
+              - !Sub '${InboundBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+  InboundTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref InboundTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ses.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref InboundTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !Sub
+                  - 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/${RuleSet}:receipt-rule/${ResourcePrefix}-reply'
+                  - RuleSet: !If [CreateReceiptRuleSet, !Sub '${ResourcePrefix}-receipt', !Ref ExistingReceiptRuleSet]
+  InboundRule:
+    Type: AWS::SES::ReceiptRule
+    DependsOn:
+      - InboundBucketPolicy
+      - InboundTopicPolicy
+      - InboundSubscription
+    Properties:
+      RuleSetName: !If [CreateReceiptRuleSet, !Ref NewReceiptRuleSet, !Ref ExistingReceiptRuleSet]
+      Rule:
+        Name: !Sub '${ResourcePrefix}-reply'
+        Enabled: true
+        ScanEnabled: true
+        Recipients:
+          - !Ref ReceivingDomain
+        Actions:
+          - S3Action:
+              BucketName: !Ref InboundBucket
+              ObjectKeyPrefix: inbound/
+              TopicArn: !Ref InboundTopic
+
+Outputs:
+  ConfigurationSet:
+    Value: !Ref OutboundConfiguration
+  QueueUrl:
+    Value: !Ref EventQueue
+  OutboundTopicArn:
+    Value: !Ref OutboundTopic
+  InboundTopicArn:
+    Value: !Ref InboundTopic
+  InboundBucket:
+    Value: !Ref InboundBucket
+  ReceiptRuleSet:
+    Value: !If [CreateReceiptRuleSet, !Ref NewReceiptRuleSet, !Ref ExistingReceiptRuleSet]
+  DeadLetterQueueUrl:
+    Value: !Ref DeadLetterQueue

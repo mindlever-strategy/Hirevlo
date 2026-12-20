@@ -1,0 +1,23 @@
+{
+  "python": "",
+  "port": 8032,
+  "environment": {
+    "AWS_DEFAULT_REGION": "us-east-1",
+    "AWS_REGION": "us-east-1",
+    "INTERVIEW_BEDROCK_MODEL_ID": "us.amazon.nova-lite-v1:0",
+    "INTERVIEW_RESUME_MODEL_ID": "us.amazon.nova-lite-v1:0",
+    "INTERVIEW_SCREENING_MODEL_ID": "us.amazon.nova-2-lite-v1:0",
+    "INTERVIEW_MODEL_PRICING_JSON": "{\"us.amazon.nova-lite-v1:0\":{\"input_per_million_usd\":0.06,\"output_per_million_usd\":0.24},\"us.amazon.nova-2-lite-v1:0\":{\"input_per_million_usd\":0.3,\"output_per_million_usd\":2.5}}",
+    "INTERVIEW_EMAIL_PROVIDER": "disabled",
+    "INTERVIEW_SES_REGION": "us-east-1",
+    "INTERVIEW_EMAIL_FROM": "",
+    "INTERVIEW_EMAIL_REPLY_DOMAIN": "",
+    "INTERVIEW_SES_CONFIGURATION_SET": "",
+    "INTERVIEW_SES_QUEUE_URL": "",
+    "INTERVIEW_SES_OUTBOUND_TOPIC": "",
+    "INTERVIEW_SES_INBOUND_TOPIC": "",
+    "INTERVIEW_SES_INBOUND_BUCKET": "",
+    "INTERVIEW_SES_INBOUND_PREFIX": "inbound/",
+    "INTERVIEW_SES_ALLOWED_RECIPIENTS": ""
+  }
+}
