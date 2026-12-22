@@ -1,0 +1,52 @@
+# The IMS web API, on loopback behind Caddy. Background work runs in ims-worker.service (--external-workers).
+# Installed by bootstrap.sh to /etc/systemd/system/ims-api.service.
+[Unit]
+Description=Interview Management System API (127.0.0.1:8031, behind Caddy)
+Documentation=file:///opt/ims/app/docs/hosted-pilot.md
+Wants=network-online.target clamd@scan.service
+After=network-online.target clamd@scan.service
+# The database and every uploaded file live on the encrypted data volume: never start without it mounted.
+RequiresMountsFor=/var/lib/ims
+
+[Service]
+Type=exec
+User=ims
+Group=ims
+WorkingDirectory=/opt/ims/app
+EnvironmentFile=/etc/ims/ims.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/ims/venv/bin/python -m interview_mvp --db /var/lib/ims/recruiting.db serve --host 127.0.0.1 --port 8031 --external-workers
+# Count as started only once it answers (migrations done), so ims-worker (After=ims-api) never migrates alongside it.
+ExecStartPost=/bin/sh -c 'for i in $(seq 1 90); do curl -fsS -o /dev/null -m 2 http://127.0.0.1:8031/ && exit 0; sleep 1; done; exit 1'
+Restart=on-failure
+RestartSec=5
+# Exit code 2 means unsafe or missing settings (deployment.py, scanning.py): fix ims.env instead of looping.
+RestartPreventExitStatus=2
+TimeoutStopSec=30
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ims
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

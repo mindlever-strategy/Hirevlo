@@ -1,0 +1,23 @@
+# Local PostgreSQL for the migration work and its tests. Throwaway data and throwaway credentials: not for staging or production.
+#
+#   docker compose up -d postgres          start it (waits until healthy)
+#   python -m pytest tests/test_postgres_setup.py -rs
+#   docker compose down                    stop it; the data lives in memory and disappears
+#
+# The tests find it at INTERVIEW_TEST_POSTGRES_URL, which defaults to the URL below.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ims_test
+      POSTGRES_PASSWORD: ims_test
+      POSTGRES_DB: ims_test
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ims_test -d ims_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

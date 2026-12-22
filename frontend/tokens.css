@@ -1,0 +1,132 @@
+/*
+ * BlaiseLogic design tokens: the single source of truth for colour, type, spacing, radius, shadow and motion.
+ * Every other stylesheet must use var(--token); tests/test_design_tokens.py fails on a stray hex colour,
+ * font size, font weight, radius or spacing value, and on any text pair below WCAG AA (4.5:1).
+ * Prefer the semantic aliases at the bottom for new work; the scales above are what they point to.
+ */
+:root {
+  /* Neutral slate: text, borders and surfaces. n-400 and lighter are decoration only, never text. */
+  --white: #ffffff;
+  --n-25: #fafafe;
+  --n-50: #f6f7fb;
+  --n-100: #eef0f7;
+  --n-150: #e3e5ef;
+  --n-200: #d6d9e8;
+  --n-400: #8a91ab;
+  --n-500: #5c627a;
+  --n-600: #535970;
+  --n-700: #484e68;
+  --n-800: #3a3c5b;
+  --n-900: #23263d;
+
+  /* Brand violet */
+  --b-25: #f8f7fe;
+  --b-50: #f1effc;
+  --b-100: #e5e0f9;
+  --b-200: #d5cdf6;
+  --b-300: #bcb1ee;
+  --b-400: #a69be4;
+  --b-500: #7162df;
+  --b-600: #5749be;
+  --b-700: #4a3caa;
+  --b-800: #3d3199;
+  --b-900: #342c6b;
+  --b-950: #292345;
+
+  /* Sidebar (dark surface) */
+  --night-900: #20263c;
+  --night-800: #2e354e;
+  --night-700: #3b3e64;
+  --night-line: #30364e;
+  --night-text: #c4c9df;
+  --night-muted: #a4aac3;
+
+  /* Status: ok = success, warn = needs attention, bad = error or rejection. 50/100 are fills, 500 is a dot or icon, 700 is text. */
+  --ok-50: #eff8f3;
+  --ok-100: #dcefe3;
+  --ok-500: #78c5a0;
+  --ok-700: #2f6f54;
+  --warn-50: #fbf5e9;
+  --warn-100: #f4e6c8;
+  --warn-500: #d9a84f;
+  --warn-700: #7a5a24;
+  --bad-50: #fcf0f2;
+  --bad-100: #f3d9d8;
+  --bad-700: #8e463d;
+
+  /* Text and media on special surfaces */
+  --on-brand-muted: #e1dcff;
+  --media: #111111;
+
+  /* Type */
+  --font-body: "Segoe UI Variable Text", "Aptos", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --font-serif: Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-base: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 17px;
+  --fs-2xl: 20px;
+  --fs-3xl: 24px;
+  --fs-4xl: 28px;
+  --fs-5xl: 32px;
+  --fs-6xl: 40px;
+  --fs-title-md: clamp(27px, 3.1vw, 38px);
+  --fs-title-lg: clamp(30px, 3.3vw, 45px);
+  --fs-title-portal: clamp(27px, 4vw, 39px);
+  --fs-display: clamp(48px, 5.4vw, 72px);
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* Spacing (padding, margin, gap) */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-28: 28px;
+  --space-32: 32px;
+  --space-40: 40px;
+  --space-48: 48px;
+  --space-56: 56px;
+  --space-64: 64px;
+  --space-96: 96px;
+
+  /* Corner radius; use 50% for circles */
+  --radius-4: 4px;
+  --radius-6: 6px;
+  --radius-8: 8px;
+  --radius-10: 10px;
+  --radius-12: 12px;
+  --radius-16: 16px;
+  --radius-20: 20px;
+
+  /* Elevation and motion */
+  --shadow-card: 0 12px 40px rgb(40 36 77 / .04);
+  --shadow-accent: 0 6px 24px rgb(118 100 220 / .23);
+  --shadow-modal: 0 20px 100px rgb(32 27 73 / .25);
+  --overlay: rgb(27 28 56 / .65);
+  --motion-fast: .15s;
+
+  /* Semantic aliases: use these in new CSS */
+  --text: var(--n-900);
+  --text-muted: var(--n-500);
+  --surface: var(--white);
+  --surface-sunken: var(--n-50);
+  --border: var(--n-150);
+  --brand: var(--b-600);
+  --brand-hover: var(--b-800);
+  --focus-ring: var(--b-500);
+  --danger: var(--bad-700);
+  --success: var(--ok-700);
+  --warning: var(--warn-700);
+}

@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hiring flows — today, proposed, competitors</title>
+<style>
+  :root {
+    --ink: #1d2433; --muted: #667085; --line: #d9dee7; --bg: #f6f7fb; --card: #fff;
+    --ai: #6d4ae0; --ai-bg: #efeaff;
+    --human: #1f6feb; --human-bg: #e6f0ff;
+    --rule: #5b6474; --rule-bg: #eef0f4;
+    --int: #0f8a7a; --int-bg: #e3f6f3;
+    --gate: #b26a00; --gate-bg: #fff3dc;
+    --bad: #c4321f; --bad-bg: #fdecea;
+    --good: #18794e; --good-bg: #e6f6ee;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: #141a2a; color: #fff; padding: 28px 32px 22px; }
+  header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 650; }
+  header p { margin: 0; color: #aab3c5; }
+  nav { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--line); padding: 0 24px; display: flex; gap: 4px; overflow-x: auto; }
+  nav a { padding: 12px 12px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; white-space: nowrap; border-bottom: 2px solid transparent; }
+  nav a:hover { color: var(--ink); border-bottom-color: var(--ink); }
+  main { max-width: 1180px; margin: 0 auto; padding: 8px 24px 60px; }
+  section { margin-top: 36px; }
+  h2 { font-size: 20px; margin: 0 0 4px; }
+  h2 .num { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 13px; margin-right: 8px; vertical-align: 2px; }
+  .lead { color: var(--muted); margin: 0 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }
+  .card h3 { margin: 0 0 12px; font-size: 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--rule-bg); color: var(--rule); }
+
+  /* flow */
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; row-gap: 14px; }
+  .flow .step { flex: 1 1 0; }
+  .step { position: relative; min-width: 92px; max-width: 170px; padding: 10px 12px 9px; border-radius: 10px; border: 1.5px solid; font-weight: 600; font-size: 13.5px; text-align: center; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+  .step small { font-weight: 500; font-size: 11.5px; opacity: .85; }
+  .step .ico { font-size: 18px; line-height: 1; }
+  .arrow { align-self: center; width: 20px; height: 2px; background: #9aa3b2; position: relative; margin: 0 4px; flex: none; }
+  .arrow::after { content: ""; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left: 7px solid #9aa3b2; border-right: 0; }
+  .ai { color: var(--ai); background: var(--ai-bg); border-color: #cbbdf7; }
+  .human { color: var(--human); background: var(--human-bg); border-color: #b5cff8; }
+  .rule { color: var(--rule); background: var(--rule-bg); border-color: #cfd4dd; }
+  .int { color: var(--int); background: var(--int-bg); border-color: #a6ddd4; }
+  .gate { color: var(--gate); background: var(--gate-bg); border-color: #f0cf94; }
+  .lock { position: absolute; top: -9px; right: -7px; background: var(--bad); color: #fff; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+  .badge { position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%); background: #fff; border: 1px solid currentColor; font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 6px; white-space: nowrap; }
+  .optional { border-style: dashed; }
+  .flow.dense .step { min-width: 76px; padding: 8px 6px 7px; font-size: 12.5px; }
+  .flow.dense .arrow { width: 12px; margin: 0 3px; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--muted); margin: 6px 0 16px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid; display: inline-block; }
+
+  .problems { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 16px; }
+  .problem { background: var(--bad-bg); border: 1px solid #f5c2bb; color: #7a1f12; border-radius: 10px; padding: 10px 12px; font-size: 13.5px; }
+  .problem b { display: block; color: var(--bad); }
+
+  .blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .blocks .step { max-width: none; min-height: 74px; }
+
+  /* stage loop */
+  .loop { display: flex; flex-wrap: wrap; align-items: center; gap: 0; row-gap: 12px; }
+  .loop .step { min-width: 120px; }
+  .human-gate { outline: 2px dashed var(--gate); outline-offset: 4px; }
+
+  /* competitors */
+  .comp { display: grid; grid-template-columns: 210px 1fr; gap: 16px; align-items: start; }
+  .comp + .comp { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+  .comp .who b { font-size: 15.5px; display: block; }
+  .comp .who span { color: var(--muted); font-size: 13px; }
+  .take { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .take em { font-style: normal; font-size: 12.5px; padding: 3px 9px; border-radius: 999px; background: var(--good-bg); color: var(--good); border: 1px solid #b8e2cb; }
+  .take em.watch { background: var(--bad-bg); color: var(--bad); border-color: #f5c2bb; }
+  @media (max-width: 760px) { .comp { grid-template-columns: 1fr; } }
+
+  /* compare grid */
+  .matrix { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .matrix th, .matrix td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: center; }
+  .matrix th:first-child, .matrix td:first-child { text-align: left; }
+  .matrix thead th { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+  .matrix tr.us td { background: #fbfaff; font-weight: 600; }
+  .y { color: var(--good); font-weight: 700; } .n { color: #c0c6d0; } .p { color: var(--gate); font-weight: 700; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 7px 11px; border-radius: 9px; font-size: 13.5px; font-weight: 600; border: 1px solid; }
+  .chip.good { background: var(--good-bg); color: var(--good); border-color: #b8e2cb; }
+  .chip.bad { background: var(--bad-bg); color: var(--bad); border-color: #f5c2bb; }
+  .chip small { font-weight: 500; opacity: .8; }
+
+  /* roadmap */
+  .road { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; }
+  @media (max-width: 860px) { .road { grid-template-columns: 1fr 1fr; } }
+  .phase { padding: 14px 16px 16px; border-top: 5px solid; background: #fff; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .phase:first-child { border-left: 1px solid var(--line); border-radius: 0 0 0 10px; }
+  .phase:last-child { border-radius: 0 0 10px 0; }
+  .phase .ph { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .phase h4 { margin: 2px 0 8px; font-size: 15px; }
+  .phase ul { margin: 0; padding-left: 18px; font-size: 13.5px; color: #3a4252; }
+  .phase li { margin: 3px 0; }
+
+  .ask { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+  .ask div { background: var(--gate-bg); border: 1px solid #f0cf94; border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+  .ask b { display: block; color: var(--gate); margin-bottom: 2px; }
+  footer { color: var(--muted); font-size: 12.5px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Interview Management System: from a fixed flow to flexible hiring plans</h1>
+  <p>Today's flow · proposed flexible flow · how competitors do it · what to build next</p>
+</header>
+<nav>
+  <a href="#today">1 · Today</a>
+  <a href="#blocks">2 · Building blocks</a>
+  <a href="#templates">3 · Flows per role</a>
+  <a href="#stage">4 · How a round works</a>
+  <a href="#competitors">5 · Competitors</a>
+  <a href="#compare">6 · Side by side</a>
+  <a href="#roadmap">7 · Roadmap</a>
+  <a href="#build">8 · Build plan</a>
+</nav>
+
+<main>
+  <div class="legend" style="margin-top:20px">
+    <span><i class="ai"></i>AI-assessed round</span>
+    <span><i class="human"></i>Human round</span>
+    <span><i class="rule"></i>Rules / admin</span>
+    <span><i class="int"></i>Partner tool (integration)</span>
+    <span><i class="gate"></i>Human decision gate</span>
+    <span><i class="rule optional" style="border-style:dashed"></i>Optional round</span>
+  </div>
+
+  <!-- 1 TODAY -->
+  <section id="today">
+    <h2><span class="num">1</span>Today: one fixed path for every role</h2>
+    <p class="lead">Every opening goes through the same seven steps. The red labels are limits written into the database and the UI.</p>
+    <div class="card">
+      <div class="flow">
+        <div class="step rule"><span class="ico">📝</span>Role brief</div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">📄</span>Resume upload</div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🔎</span>AI screening<small>+ recruiter approves</small></div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">✉️</span>Email notice</div><div class="arrow"></div>
+        <div class="step ai"><span class="lock">max 4 Qs · audio only</span><span class="ico">🎙️</span>Audio assessment</div><div class="arrow"></div>
+        <div class="step gate"><span class="lock">always 3</span><span class="ico">🏆</span>Top 3 finalists</div><div class="arrow"></div>
+        <div class="step human"><span class="lock">always CEO</span><span class="ico">👔</span>CEO interview<small>(preview only)</small></div>
+      </div>
+      <div class="problems">
+        <div class="problem"><b>Fixed number of rounds</b>Can't add a 2nd or 3rd interview round</div>
+        <div class="problem"><b>One round format</b>No coding test, take-home or written test</div>
+        <div class="problem"><b>Fixed shortlist size</b>Always top 3, never top 5 or top 10</div>
+        <div class="problem"><b>One final interviewer</b>Always the CEO, never a panel or department head</div>
+        <div class="problem"><b>Two roles</b>Recruiter and hiring manager only: no interviewers</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 BLOCKS -->
+  <section id="blocks">
+    <h2><span class="num">2</span>Proposal: hiring plans built from rounds</h2>
+    <p class="lead">Each opening gets its own plan: pick rounds from a library and put them in order. Each round is configured on its own (number of questions, pass mark, interviewers, shortlist size).</p>
+    <div class="card">
+      <div class="blocks">
+        <div class="step ai"><span class="ico">🔎</span>Resume screen<small>exists today</small></div>
+        <div class="step rule"><span class="ico">✅</span>Knock-out questions<small>location, notice, licence</small></div>
+        <div class="step ai"><span class="ico">🎙️</span>Voice answers<small>on our platform · any # of questions</small></div>
+        <div class="step ai"><span class="ico">🎥</span>Video interview<small>later</small></div>
+        <div class="step int"><span class="ico">💻</span>Coding test<small>HackerRank / CodeSignal…</small></div>
+        <div class="step ai"><span class="ico">📦</span>Take-home assignment<small>upload + rubric</small></div>
+        <div class="step ai"><span class="ico">📝</span>Written / MCQ test<small>aptitude, case</small></div>
+        <div class="step human"><span class="ico">👥</span>Live interview<small>technical, panel, CEO…</small></div>
+        <div class="step rule"><span class="ico">📞</span>Reference check</div>
+        <div class="step int"><span class="ico">🛡️</span>Background / licence check</div>
+        <div class="step gate"><span class="ico">🏆</span>Shortlist<small>top N · score ≥ X · manual</small></div>
+        <div class="step human"><span class="ico">🤝</span>Offer</div>
+      </div>
+    </div>
+    <div class="card" style="border-color:#cbbdf7">
+      <h3>🎙️ Voice rounds happen on our platform, not by phone <span class="tag">no calls</span></h3>
+      <div class="flow">
+        <div class="step rule"><span class="ico">✉️</span>Invite email<small>with secure link</small></div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">🔐</span>Sign in on our platform<small>today: private link</small></div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">🎧</span>Consent + mic test</div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🎙️</span>Read question → record answer<small>repeat for each question</small></div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">📤</span>Submit</div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🤖</span>AI transcribes + scores</div><div class="arrow"></div>
+        <div class="step gate"><span class="ico">🧑‍⚖️</span>Manager reviews</div>
+      </div>
+      <div class="take" style="margin-top:16px">
+        <em>Candidate picks the time</em><em>Same questions for everyone = fair comparison</em><em>No phone or calling costs</em><em>Reviewers can replay any answer</em><em class="watch">No live probing: optional follow-up question shown on screen later</em>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- 3 TEMPLATES -->
+  <section id="templates">
+    <h2><span class="num">3</span>Same engine, different flows per role and industry</h2>
+    <p class="lead">Templates are starting points. The AI suggests one from the role brief, and the hiring manager edits and approves it.</p>
+
+    <div class="card">
+      <h3>💻 Software engineer <span class="tag">6 rounds</span></h3>
+      <div class="flow">
+        <div class="step ai"><span class="ico">🔎</span>Resume screen<span class="badge">manual</span></div><div class="arrow"></div>
+        <div class="step int"><span class="ico">💻</span>Coding test<span class="badge">score ≥ 70</span></div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🎙️</span>Tech voice answers<span class="badge">top 8</span></div><div class="arrow"></div>
+        <div class="step ai optional"><span class="ico">📦</span>Take-home<small>senior only</small></div><div class="arrow"></div>
+        <div class="step human"><span class="ico">👥</span>Panel interview<span class="badge">scorecards</span></div><div class="arrow"></div>
+        <div class="step human"><span class="ico">👔</span>Founder / CTO</div><div class="arrow"></div>
+        <div class="step gate"><span class="ico">🤝</span>Offer</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>📈 Sales / business development <span class="tag">4 rounds</span></h3>
+      <div class="flow">
+        <div class="step ai"><span class="ico">🔎</span>Resume screen</div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🎙️</span>Voice role-play<small>recorded on platform</small><span class="badge">top 10</span></div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">📦</span>Pitch assignment<span class="badge">top 4</span></div><div class="arrow"></div>
+        <div class="step human"><span class="ico">👥</span>Sales head interview</div><div class="arrow"></div>
+        <div class="step gate"><span class="ico">🤝</span>Offer</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🏪 Frontline / retail / BPO (high volume) <span class="tag">2 rounds</span></h3>
+      <div class="flow">
+        <div class="step rule"><span class="ico">✅</span>Knock-out questions<span class="badge">auto rule</span></div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🎙️</span>Voice answers<small>Hindi / English</small><span class="badge">score ≥ 60</span></div><div class="arrow"></div>
+        <div class="step human"><span class="ico">📅</span>Self-booked store interview</div><div class="arrow"></div>
+        <div class="step gate"><span class="ico">🤝</span>Offer</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🏥 Healthcare (nurse) <span class="tag">compliance-heavy</span></h3>
+      <div class="flow">
+        <div class="step ai"><span class="ico">🔎</span>Resume screen</div><div class="arrow"></div>
+        <div class="step int"><span class="ico">🛡️</span>Licence check<span class="badge">must pass</span></div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🎙️</span>Scenario voice answers</div><div class="arrow"></div>
+        <div class="step human"><span class="ico">👥</span>Ward panel</div><div class="arrow"></div>
+        <div class="step int"><span class="ico">🛡️</span>Background check</div><div class="arrow"></div>
+        <div class="step gate"><span class="ico">🤝</span>Offer</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🎓 Campus / fresher hiring <span class="tag">bulk</span></h3>
+      <div class="flow">
+        <div class="step rule"><span class="ico">✅</span>Eligibility<small>degree, year, CGPA</small></div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">📝</span>Aptitude MCQ<span class="badge">top 20%</span></div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🎙️</span>Voice answers</div><div class="arrow"></div>
+        <div class="step human"><span class="ico">👥</span>HR + manager round</div><div class="arrow"></div>
+        <div class="step gate"><span class="ico">🤝</span>Offer</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>🚀 Startup generalist <span class="tag">= today's flow, now one template among many</span></h3>
+      <div class="flow">
+        <div class="step ai"><span class="ico">🔎</span>Resume screen</div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🎙️</span>Voice answers<small>4 questions (editable)</small></div><div class="arrow"></div>
+        <div class="step gate"><span class="ico">🏆</span>Shortlist<span class="badge">top 3 (editable)</span></div><div class="arrow"></div>
+        <div class="step human"><span class="ico">👔</span>CEO interview</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 STAGE LOOP -->
+  <section id="stage">
+    <h2><span class="num">4</span>How a round works</h2>
+    <p class="lead">Every round type follows the same five steps, so new round types plug in without changing the engine. AI recommends; a person decides.</p>
+    <div class="card">
+      <div class="loop">
+        <div class="step rule"><span class="ico">✉️</span>Invite<small>email + link, auto on entry</small></div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">📥</span>Collect<small>answers, code, files, notes</small></div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🤖</span>AI evaluates<small>score + cited evidence</small></div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">💡</span>Recommend<small>rule: top N / ≥ X / manual</small></div><div class="arrow"></div>
+        <div class="step gate human-gate"><span class="ico">🧑‍⚖️</span>Person decides<small>advance · hold · redo · reject</small></div><div class="arrow"></div>
+        <div class="step human"><span class="ico">➡️</span>Next round</div>
+      </div>
+      <div class="take" style="margin-top:20px">
+        <em>Add an extra round for one candidate</em><em>Skip a round (with reason)</em><em>Send back for reassessment</em><em>Final score = weighted mix of rounds</em><em>Every decision in the audit log</em>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 COMPETITORS -->
+  <section id="competitors">
+    <h2><span class="num">5</span>How competitors run their flows</h2>
+    <p class="lead">Green = worth adopting. Red = mistakes to avoid.</p>
+    <div class="card">
+
+      <div class="comp">
+        <div class="who"><b>Ashby</b><span>Modern ATS · startups & scale-ups</span></div>
+        <div>
+          <div class="flow">
+            <div class="step rule">Application</div><div class="arrow"></div>
+            <div class="step ai">AI Interviewer<small>activity inside a stage</small></div><div class="arrow"></div>
+            <div class="step ai">Take-home<small>auto-sent on stage entry</small></div><div class="arrow"></div>
+            <div class="step human">Onsite loop<small>self-scheduling</small></div><div class="arrow"></div>
+            <div class="step gate">Offer</div>
+          </div>
+          <div class="take"><em>Interview plan per job, or a shared template</em><em>Actions fire on stage entry</em><em>Conditional activities</em><em>AI never rejects</em></div>
+        </div>
+      </div>
+
+      <div class="comp">
+        <div class="who"><b>Greenhouse</b><span>Enterprise ATS · structured hiring</span></div>
+        <div>
+          <div class="flow">
+            <div class="step ai">AI drafts hiring plan<small>stages, questions, scorecards</small></div><div class="arrow"></div>
+            <div class="step rule">Auto-advance / reject rules</div><div class="arrow"></div>
+            <div class="step human">Interviews<small>AI notetaker</small></div><div class="arrow"></div>
+            <div class="step human">Scorecards<small>AI summary</small></div><div class="arrow"></div>
+            <div class="step gate">Decision</div>
+          </div>
+          <div class="take"><em>AI-generated hiring plan from the job</em><em>Scorecard per interviewer</em><em>Bias audits + ISO 42001 as selling points</em></div>
+        </div>
+      </div>
+
+      <div class="comp">
+        <div class="who"><b>Alex (Apriora), micro1 Zara, Mercor, HeyMilo</b><span>AI interviewers</span></div>
+        <div>
+          <div class="flow">
+            <div class="step rule">Apply</div><div class="arrow"></div>
+            <div class="step ai">Live AI call<small>AI talks back, adaptive</small></div><div class="arrow"></div>
+            <div class="step ai">Scored write-up</div><div class="arrow"></div>
+            <div class="step int">Pushed to the customer's ATS</div>
+          </div>
+          <div class="take"><em>Follow-up questions that probe deeper</em><em>Plugs into any ATS</em><em class="watch">Opaque anti-cheat (timing flags) draws criticism</em><em class="watch">Only covers round 1</em><em style="background:var(--ai-bg);color:var(--ai);border-color:#cbbdf7">Our approach: no calls, answers recorded on our platform</em></div>
+        </div>
+      </div>
+
+      <div class="comp">
+        <div class="who"><b>HackerRank, CodeSignal, HackerEarth</b><span>Technical assessment</span></div>
+        <div>
+          <div class="flow">
+            <div class="step int">Coding test</div><div class="arrow"></div>
+            <div class="step ai">AI interviewer<small>Chakra / Interviewer Agents</small></div><div class="arrow"></div>
+            <div class="step human">Live pair coding</div><div class="arrow"></div>
+            <div class="step int">Result into the ATS</div>
+          </div>
+          <div class="take"><em>Integrate, don't rebuild: years of question banks and anti-cheat</em><em>Usually added as an activity inside an ATS stage</em></div>
+        </div>
+      </div>
+
+      <div class="comp">
+        <div class="who"><b>Paradox (Workday), HireVue</b><span>High-volume / frontline</span></div>
+        <div>
+          <div class="flow">
+            <div class="step ai">Chat screening</div><div class="arrow"></div>
+            <div class="step rule">Instant self-booking<small>manager's calendar</small></div><div class="arrow"></div>
+            <div class="step human">Interview</div><div class="arrow"></div>
+            <div class="step gate">Offer</div>
+          </div>
+          <div class="take"><em>Qualified → book a slot in the same moment</em><em>Speed sells (60 → 7 days at one HireVue customer)</em><em class="watch">"Rigid workflows add friction"</em></div>
+        </div>
+      </div>
+
+      <div class="comp">
+        <div class="who"><b>Metaview, BrightHire</b><span>Interview intelligence</span></div>
+        <div>
+          <div class="flow">
+            <div class="step human">Human interview<small>recorded, with consent</small></div><div class="arrow"></div>
+            <div class="step ai">Notes + transcript</div><div class="arrow"></div>
+            <div class="step ai">Scorecard auto-filled</div><div class="arrow"></div>
+            <div class="step human">Interviewer rates</div>
+          </div>
+          <div class="take"><em>AI drafts the notes, the human gives the rating</em><em>Add this to our human rounds</em></div>
+        </div>
+      </div>
+
+      <div class="comp">
+        <div class="who"><b>Hyring, Equip, Mercer Mettl, iMocha</b><span>India</span></div>
+        <div>
+          <div class="flow">
+            <div class="step ai">AI interview</div><div class="arrow"></div>
+            <div class="step ai">Aptitude / skills test</div><div class="arrow"></div>
+            <div class="step rule">Light ATS<small>Hyring, Equip</small></div>
+          </div>
+          <div class="take"><em>Per-assessment pricing (~₹500–2,000)</em><em>Hindi support (Mettl)</em><em>Campus / bulk hiring</em></div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- 6 COMPARE -->
+  <section id="compare">
+    <h2><span class="num">6</span>Side by side</h2>
+    <div class="card" style="overflow-x:auto">
+      <table class="matrix">
+        <thead><tr><th></th><th>Flow per job</th><th>AI-scored voice round</th><th>Coding / take-home</th><th>Scheduling</th><th>Scorecards</th><th>Evidence-cited AI scores</th><th>Human approves every step</th><th>Indian languages</th></tr></thead>
+        <tbody>
+          <tr class="us"><td>Us today</td><td class="n">✕</td><td class="y">✓ recorded on platform</td><td class="n">✕</td><td class="n">✕</td><td class="n">✕</td><td class="y">✓</td><td class="y">✓</td><td class="n">✕</td></tr>
+          <tr class="us"><td>Us after plan</td><td class="y">✓</td><td class="y">✓ any round, any # Qs</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+          <tr><td>Ashby</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="p">◐</td><td class="y">✓</td><td class="n">✕</td></tr>
+          <tr><td>Greenhouse</td><td class="y">✓</td><td class="p">◐ partners</td><td class="p">◐ partners</td><td class="y">✓</td><td class="y">✓</td><td class="n">no AI scores</td><td class="y">✓</td><td class="n">✕</td></tr>
+          <tr><td>AI interviewers</td><td class="n">✕</td><td class="y">✓</td><td class="p">◐</td><td class="n">✕</td><td class="p">◐</td><td class="p">◐</td><td class="p">◐</td><td class="p">◐</td></tr>
+          <tr><td>HackerRank / CodeSignal</td><td class="n">✕</td><td class="y">✓</td><td class="y">✓</td><td class="n">✕</td><td class="p">◐</td><td class="p">◐</td><td class="p">◐</td><td class="n">✕</td></tr>
+          <tr><td>Paradox / HireVue</td><td class="p">◐</td><td class="y">✓</td><td class="p">◐</td><td class="y">✓</td><td class="p">◐</td><td class="p">◐</td><td class="p">◐</td><td class="p">◐</td></tr>
+          <tr><td>India (Hyring, Mettl…)</td><td class="p">◐</td><td class="y">✓</td><td class="y">✓</td><td class="p">◐</td><td class="p">◐</td><td class="p">◐</td><td class="p">◐</td><td class="y">✓</td></tr>
+        </tbody>
+      </table>
+      <p class="lead" style="margin:10px 0 0; font-size:12.5px">✓ yes · ◐ partial or varies · ✕ no. Competitor cells are a rough read of vendor pages, not hands-on tests.</p>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h3>💪 Where we already win</h3>
+        <div class="chips">
+          <span class="chip good">Every AI score cites its evidence</span>
+          <span class="chip good">Prompt-injection defence</span>
+          <span class="chip good">Approval gate before every email and decision</span>
+          <span class="chip good">Tamper-proof audit trail</span>
+          <span class="chip good">Candidate data erasure</span>
+          <span class="chip good">Very low AI cost <small>(~$0.0024 for 3 candidates)</small></span>
+        </div>
+      </div>
+      <div class="card">
+        <h3>🚧 Gaps to close</h3>
+        <div class="chips">
+          <span class="chip bad">Fixed flow <small>P0</small></span>
+          <span class="chip bad">No scheduling <small>P0</small></span>
+          <span class="chip bad">No interviewer scorecards <small>P0</small></span>
+          <span class="chip bad">No coding / take-home <small>P1</small></span>
+          <span class="chip bad">No follow-up question after an answer <small>P2</small></span>
+          <span class="chip bad">English only <small>P1</small></span>
+          <span class="chip bad">No candidate status page <small>P1</small></span>
+          <span class="chip bad">No funnel analytics <small>P2</small></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 ROADMAP -->
+  <section id="roadmap">
+    <h2><span class="num">7</span>Roadmap</h2>
+    <p class="lead">Phase A changes no visible behaviour: today's flow becomes the first template, and all 90 existing tests must still pass.</p>
+    <div class="road">
+      <div class="phase" style="border-top-color:#6d4ae0"><div class="ph" style="color:#6d4ae0">Phase A</div><h4>Flexible engine</h4><ul><li>Hiring plan + rounds</li><li>4 questions / top 3 / CEO become settings</li><li>Today's flow = template #1</li></ul></div>
+      <div class="phase" style="border-top-color:#1f6feb"><div class="ph" style="color:#1f6feb">Phase B</div><h4>Common round types</h4><ul><li>Knock-outs, take-home, MCQ</li><li>Live interviews + scorecards</li><li>Calendar self-booking</li></ul></div>
+      <div class="phase" style="border-top-color:#0f8a7a"><div class="ph" style="color:#0f8a7a">Phase C</div><h4>Templates + AI plan</h4><ul><li>Industry templates</li><li>AI proposes the plan from the role brief</li><li>Hindi voice answers</li></ul></div>
+      <div class="phase" style="border-top-color:#b26a00"><div class="ph" style="color:#b26a00">Phase D</div><h4>Integrations + insight</h4><ul><li>Coding-test partner</li><li>Funnel and stage analytics</li><li>Bias / compliance report</li></ul></div>
+    </div>
+  </section>
+
+  <!-- 8 BUILD PLAN -->
+  <section id="build">
+    <h2><span class="num">8</span>Build plan: campus first, startup generalist second</h2>
+    <p class="lead">No coding test for now. Full plan: <code>docs/Campus and Generalist Hiring Implementation Plan.md</code>.</p>
+    <div class="road">
+      <div class="phase" style="border-top-color:#5b6474"><div class="ph" style="color:#5b6474">Now</div><h4>Local development only</h4><ul><li>Close M6</li><li>Everything on 127.0.0.1</li><li>Synthetic students only</li><li>Emails saved to a local outbox</li></ul><p class="lead" style="margin:8px 0 0;font-size:12.5px">Hosting, SES production access and the consent text wait until a real drive</p></div>
+      <div class="phase" style="border-top-color:#6d4ae0"><div class="ph" style="color:#6d4ae0">M7</div><h4>Settings, not fixed limits</h4><ul><li>2–10 questions</li><li>Top N shortlist</li><li>Named final round</li><li>Retake limit</li></ul><p class="lead" style="margin:8px 0 0;font-size:12.5px">✔ Startup generalist ready</p></div>
+      <div class="phase" style="border-top-color:#c4321f"><div class="ph" style="color:#c4321f">M8</div><h4>Right person answering</h4><ul><li>Email code + browser lock</li><li>ID photo + selfie</li><li>Random webcam stills</li><li>Different questions per student</li><li>Second-voice flag</li></ul></div>
+      <div class="phase" style="border-top-color:#0f8a7a"><div class="ph" style="color:#0f8a7a">M9</div><h4>Campus drive</h4><ul><li>CSV import of students</li><li>Eligibility rules (branch, CGPA…)</li><li>Bulk invites + answer window</li><li>Reminders</li><li>500-student load test</li></ul><p class="lead" style="margin:8px 0 0;font-size:12.5px">✔ Campus ready</p></div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h3>🎓 A student's journey after M8 + M9</h3>
+      <div class="flow dense">
+        <div class="step rule"><span class="ico">📋</span>College CSV imported</div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">✅</span>Eligibility rules<span class="badge">HM approves</span></div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">✉️</span>Invite email<small>answer window</small></div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">🔢</span>Email code</div><div class="arrow"></div>
+        <div class="step rule"><span class="ico">🪪</span>ID photo + selfie</div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🎙️</span>Own question set<small>revealed on start · timed · stills taken</small></div><div class="arrow"></div>
+        <div class="step ai"><span class="ico">🤖</span>Scored + flags<small>2nd voice, tab switches</small></div><div class="arrow"></div>
+        <div class="step gate"><span class="ico">🧑‍⚖️</span>Identity review → top 20</div><div class="arrow"></div>
+        <div class="step human"><span class="ico">👥</span>Final round<small>"same person" confirmed</small></div>
+      </div>
+      <div class="take" style="margin-top:18px"><em>Flags never auto-reject: a person reviews</em><em>Link alone stops working once verified</em><em>Question sharing in group chats doesn't help</em></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Decisions for you</h2>
+    <div class="ask" style="margin-top:12px">
+      <div style="background:var(--good-bg);border-color:#b8e2cb"><b style="color:var(--good)">Email codes ✓ approved</b>Code email wording approved once per opening; codes then send automatically, every send logged.</div>
+      <div style="background:var(--good-bg);border-color:#b8e2cb"><b style="color:var(--good)">Photo check ✓ decided</b>A reviewer compares the ID photo, selfie and webcam stills by eye. No automatic face matching in the pilot.</div>
+      <div style="background:var(--good-bg);border-color:#b8e2cb"><b style="color:var(--good)">Photo retention ✓ decided</b>Deleted 30 days after the opening closes, or immediately on an erasure request.</div>
+      <div style="background:var(--good-bg);border-color:#b8e2cb"><b style="color:var(--good)">Hosting ✓ decided</b>Not now. Local development only, on this machine.</div>
+      <div><b>Ineligible students</b>Send them an email? (default: no)</div>
+      <div><b>Question bank</b>Who writes the first fresher question set?</div>
+    </div>
+  </section>
+
+  <footer>
+    Sources and details: <code>docs/Configurable Hiring Pipeline and Competitive Analysis.md</code>. Competitor information comes from vendor pages and comparison sites as of December 2026, so treat it as the vendors' own claims.
+  </footer>
+</main>
+</body>
+</html>

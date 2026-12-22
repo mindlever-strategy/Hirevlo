@@ -1,0 +1,6 @@
+# Adds the test tools. Compiled to requirements-dev.txt.
+-r requirements-staging.in
+httpx>=0.28,<1
+pytest>=9,<10
+
+# psycopg (with its pool) now comes from requirements.in.

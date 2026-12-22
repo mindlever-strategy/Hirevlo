@@ -1,0 +1,58 @@
+# HTTPS in front of the Interview Management System on the pilot host.
+#
+# bootstrap.sh renders this file to /etc/caddy/Caddyfile, replacing hiring.example.com with IMS_DOMAIN and
+# filling in (or dropping) the ACME email line. Check a change with:  caddy validate --config /etc/caddy/Caddyfile
+#
+# Headers the app already sets on every response, so they are NOT repeated here: Content-Security-Policy (including
+# frame-ancestors), X-Content-Type-Options, Referrer-Policy, Strict-Transport-Security (when the public origin is
+# https) and Cache-Control on /api/. Caddy adds only what the app does not send.
+#
+# No access log on purpose: candidate links carry their access token in the URL, and the app itself runs with
+# access_log=False for the same reason.
+{
+	# email acme@example.com
+	# Only TCP 443 is open in the security group, so do not advertise HTTP/3 (UDP).
+	servers {
+		protocols h1 h2
+	}
+}
+
+hiring.example.com {
+	# Largest request the app accepts: a resume batch, MAX_BATCH_BYTES (45 MiB) plus the 512 KiB the app allows for
+	# multipart framing (api.py). Smaller per-route limits (10 MiB files, 20 MiB audio, 500 KiB images) are enforced
+	# by the app itself; this only stops anything bigger before it reaches Python.
+	request_body {
+		max_size 46MiB
+	}
+
+	header {
+		-Server
+		# Recording answers and the identity photo need the camera and microphone on this origin only.
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+	}
+
+	reverse_proxy 127.0.0.1:8031 {
+		# Caddy replaces any client-sent X-Forwarded-For/-Proto/-Host with its own values; uvicorn trusts them only
+		# from 127.0.0.1 (INTERVIEW_TRUSTED_PROXIES).
+		header_down -Server
+	}
+
+	# While the API restarts (deploys, crashes), show a plain message instead of an empty 502.
+	handle_errors 502 503 504 {
+		header -Server
+		header Content-Type "text/plain; charset=utf-8"
+		header Retry-After "60"
+		respond "The hiring site is restarting. Please try again in a minute." 503
+	}
+}
+
+# Any other Host header that arrives on this certificate's connection (for example a forged Host with the right
+# SNI) gets 421 here instead of an empty 200. Requests by bare IP address fail the TLS handshake: there is no
+# certificate for them.
+https:// {
+	respond "Misdirected request" 421 {
+		close
+	}
+}

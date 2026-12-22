@@ -1,0 +1,50 @@
+# The IMS background loops (email dispatch and events, screening and the shadow agent, assessments, retention).
+# One worker process only: the SQLite agent checkpoint store is not shared between processes.
+# Installed by bootstrap.sh to /etc/systemd/system/ims-worker.service.
+[Unit]
+Description=Interview Management System background worker
+Documentation=file:///opt/ims/app/docs/hosted-pilot.md
+Wants=network-online.target
+# Start after the API so the two never run database migrations at the same moment.
+After=network-online.target ims-api.service
+RequiresMountsFor=/var/lib/ims
+
+[Service]
+Type=exec
+User=ims
+Group=ims
+WorkingDirectory=/opt/ims/app
+EnvironmentFile=/etc/ims/ims.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/ims/venv/bin/python -m interview_mvp --db /var/lib/ims/recruiting.db worker
+Restart=on-failure
+RestartSec=10
+# Long enough for an in-flight model call to finish; leased tasks are reclaimed after a restart either way.
+TimeoutStopSec=90
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ims
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

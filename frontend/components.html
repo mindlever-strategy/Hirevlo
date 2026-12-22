@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7fb">
+  <title>BlaiseLogic · Components</title>
+  <link rel="stylesheet" href="/assets/tokens.css">
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/candidate.css">
+  <link rel="stylesheet" href="/assets/components.css">
+  <script src="/assets/ui.js" defer></script>
+  <script src="/assets/components.js" defer></script>
+</head>
+<body>
+<main class="cx-page" id="top">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">Design system</p>
+      <h1>Components</h1>
+      <p class="page-subtitle">Every component in every state, drawn from the real stylesheets. Tokens live in tokens.css; shared helpers in ui.js. Use what is here before inventing a new style.</p>
+      <nav class="cx-nav" aria-label="Sections">
+        <a href="#tokens-section">Tokens</a><a href="#buttons">Buttons</a><a href="#fields">Fields</a><a href="#badges">Badges</a><a href="#alerts">Alerts</a>
+        <a href="#rows">List rows</a><a href="#stats">Stats</a><a href="#progress">Progress</a><a href="#steps">Steps</a><a href="#misc">Tabs and empty state</a>
+      </nav>
+    </div>
+  </header>
+
+  <section id="tokens-section" data-component="tokens">
+    <h2>Tokens</h2>
+    <p class="cx-note">Generated from tokens.css. Colour: use these names, never a hex value. n-400 and lighter are decoration only, never text.</p>
+    <div id="tokens"></div>
+  </section>
+
+  <section id="buttons" data-component="button">
+    <h2>Buttons</h2>
+    <p class="cx-note">Primary once per view for the main action. Danger only for actions that cannot be undone. Loading shows when a form is marked aria-busy or a button has aria-busy="true".</p>
+    <div class="cx-demo">
+      <span class="cx-label">Variants</span>
+      <div class="cx-row">
+        <button type="button">Default</button>
+        <button type="button" class="primary">Primary</button>
+        <button type="button" class="danger">Danger</button>
+        <a class="button" href="#buttons">Link as button</a>
+        <a class="button primary" href="#buttons">Primary link</a>
+      </div>
+    </div>
+    <div class="cx-demo">
+      <span class="cx-label">States</span>
+      <div class="cx-row">
+        <button type="button" disabled>Disabled</button>
+        <button type="button" class="primary" disabled>Primary disabled</button>
+        <button type="button" aria-busy="true">Loading</button>
+        <button type="button" class="primary" aria-busy="true" disabled>Saving</button>
+      </div>
+      <form id="loading-demo" class="cx-fixture">
+        <span class="cx-label">Live: submit the form to see loading</span>
+        <button type="submit" class="primary">Save changes</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="fields" data-component="field">
+    <h2>Fields</h2>
+    <p class="cx-note">Native validation (required, pattern, type) styles itself once the person has interacted. Mark a server-side problem with aria-invalid="true" and a .field-error line.</p>
+    <div class="cx-cols">
+      <label>Default<input type="text" placeholder="e.g. Machine Learning Engineer"></label>
+      <label>Filled<input type="text" value="Product engineering"></label>
+      <label>Disabled<input type="text" value="Locked after approval" disabled></label>
+      <label>Invalid (aria-invalid)<input type="email" value="not-an-email" aria-invalid="true" aria-describedby="email-problem"><span class="field-error" id="email-problem">Enter an email address such as name@company.com.</span></label>
+      <label>Select<select><option>Voice round</option><option>Written test</option></select></label>
+      <label>Textarea<textarea placeholder="Describe the role in your own words"></textarea></label>
+      <label class="check-field"><input type="checkbox" checked> Checkbox</label>
+      <label>File<input type="file"></label>
+    </div>
+    <div class="cx-demo">
+      <span class="cx-label">Live native validation: type something wrong, then leave the field</span>
+      <form class="cx-fixture">
+        <label>Six-digit code<input type="text" inputmode="numeric" pattern="[0-9]{6}" required placeholder="123456"></label>
+        <button type="submit" class="primary">Verify code</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="badges" data-component="badge">
+    <h2>Badges and statuses</h2>
+    <p class="cx-note">Tone carries meaning: success = done or good, attention = needs a person, danger = failed, neutral = information. Round statuses come from one map in ui.js.</p>
+    <div class="cx-demo">
+      <span class="cx-label">Tones</span>
+      <div class="cx-row">
+        <span class="badge">Default</span>
+        <span class="badge badge-neutral">Neutral</span>
+        <span class="badge badge-attention">Attention</span>
+        <span class="badge badge-success">Success</span>
+        <span class="badge badge-danger">Danger</span>
+      </div>
+    </div>
+    <div class="cx-demo">
+      <span class="cx-label">Round status map (ROUND_STATUS)</span>
+      <div id="status-map" class="cx-cols"></div>
+    </div>
+  </section>
+
+  <section id="alerts" data-component="alert">
+    <h2>Alerts</h2>
+    <p class="cx-note">One box, four tones. Errors that interrupt use role="alert"; everything else role="status".</p>
+    <div class="cx-demo">
+      <div class="alert alert-info" role="status"><strong>Info.</strong> Candidate messages need your review before they send.</div>
+      <div class="alert alert-success" role="status"><strong>Success.</strong> Shortlist approved. Candidates are notified after you approve the emails.</div>
+      <div class="alert alert-warning" role="status"><strong>Warning.</strong> Two candidates have no email address on file.</div>
+      <div class="alert alert-danger" role="alert"><strong>Error.</strong> The resume could not be read. Upload a PDF or DOCX.</div>
+      <div id="alert-helper"></div>
+    </div>
+  </section>
+
+  <section id="rows" data-component="list-row">
+    <h2>List rows</h2>
+    <p class="cx-note">One row for openings, candidates, reviews and roles. Add .list-row to new lists; the older class names share the same rule.</p>
+    <div class="cx-demo">
+      <div class="opening-list">
+        <a class="opening-row" href="#rows"><span class="avatar role-avatar">PE</span><span class="row-copy"><strong>Product engineering</strong><small>2 candidates</small></span><span class="badge badge-success">Active</span><span class="row-arrow">→</span></a>
+        <a class="candidate-row" href="#rows"><span class="avatar">AV</span><span class="row-copy"><strong>Asha Verma</strong><small>Shortlisted · voice round due Dec 27</small></span><span class="row-score">86</span><span class="row-arrow">→</span></a>
+        <div class="list-row"><span class="avatar">RI</span><span class="row-copy"><strong>Rohan Iyer</strong><small>Needs your review</small></span><span class="badge badge-attention">Review</span><button type="button">Open</button></div>
+      </div>
+      <div class="empty-state">No candidate reviews waiting.</div>
+    </div>
+  </section>
+
+  <section id="stats" data-component="stat">
+    <h2>Stats</h2>
+    <p class="cx-note">A strip of numbers. Size is set with --stat-size and --stat-pad on the container, not by new rules.</p>
+    <div class="stats-row">
+      <div class="stat"><span class="stat-label">Candidates</span><strong>24</strong><small>this week</small></div>
+      <div class="stat"><span class="stat-label">Needs review</span><strong>3</strong></div>
+      <div class="stat"><span class="stat-label">Processing</span><strong>0</strong></div>
+      <div class="stat"><span class="stat-label">Exceptions</span><strong>1</strong></div>
+    </div>
+    <div class="stats-row intake-stats">
+      <div class="stat"><span class="stat-label">Uploaded</span><strong>40</strong></div>
+      <div class="stat"><span class="stat-label">Read</span><strong>36</strong></div>
+      <div class="stat"><span class="stat-label">Duplicates</span><strong>3</strong></div>
+      <div class="stat"><span class="stat-label">Failed</span><strong>1</strong></div>
+    </div>
+    <div class="screening-metrics">
+      <div class="stat"><span class="stat-label">Score</span><strong>86</strong></div>
+      <div class="stat"><span class="stat-label">Coverage</span><strong>92%</strong></div>
+      <div class="stat"><span class="stat-label">Flags</span><strong>0</strong></div>
+    </div>
+  </section>
+
+  <section id="progress" data-component="progress">
+    <h2>Progress</h2>
+    <p class="cx-note">Any progress element. Tint it with --progress-color on a parent; stage tiles do this for you.</p>
+    <div class="cx-demo">
+      <progress value="35" max="100" aria-label="Default progress"></progress>
+      <div class="stage-board">
+        <div class="stage-tile"><span>Resume intake</span><strong>4</strong><progress value="4" max="10" aria-label="Resume intake share"></progress></div>
+        <div class="stage-tile stage-ai"><span>Ready for screening</span><strong>3</strong><progress value="3" max="10" aria-label="Ready share"></progress></div>
+        <div class="stage-tile stage-attention"><span>Evidence review</span><strong>2</strong><progress value="2" max="10" aria-label="Review share"></progress></div>
+        <div class="stage-tile stage-success"><span>Decision recorded</span><strong>1</strong><progress value="1" max="10" aria-label="Decision share"></progress></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="steps" data-component="step">
+    <h2>Steps</h2>
+    <p class="cx-note">.step-number has three states: default, current, done. The candidate stepper and the staff journey both use it.</p>
+    <div class="cx-demo">
+      <span class="cx-label">Candidate stepper</span>
+      <ol class="portal-step-list">
+        <li class="done"><span class="portal-step-number">1</span><span>Get ready</span></li>
+        <li class="current"><span class="portal-step-number">2</span><span>Answer questions</span></li>
+        <li><span class="portal-step-number">3</span><span>Review and submit</span></li>
+        <li><span class="portal-step-number">4</span><span>Submitted</span></li>
+      </ol>
+      <span class="cx-label">Staff journey</span>
+      <div class="journey-steps">
+        <button type="button" class="journey-step"><span class="journey-number">1</span><strong>Role brief</strong><small>Approved</small></button>
+        <button type="button" class="journey-step" aria-selected="true"><span class="journey-number">2</span><strong>Hiring plan</strong><small>3 rounds</small></button>
+        <button type="button" class="journey-step"><span class="journey-number">3</span><strong>Resume upload</strong><small>2 candidates</small></button>
+      </div>
+      <span class="cx-label">Number only</span>
+      <div class="cx-row"><span class="step-number">1</span><span class="step-number current">2</span><span class="step-number done">3</span></div>
+    </div>
+  </section>
+
+  <section id="misc" data-component="tabs">
+    <h2>Tabs and empty state</h2>
+    <div class="cx-demo">
+      <div class="tab-bar" role="tablist">
+        <button type="button" role="tab" aria-selected="true">Overview</button>
+        <button type="button" role="tab" aria-selected="false">Candidates</button>
+        <button type="button" role="tab" aria-selected="false">Activity and controls</button>
+      </div>
+      <div class="empty-state">Nothing here yet. Upload resumes to start.</div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

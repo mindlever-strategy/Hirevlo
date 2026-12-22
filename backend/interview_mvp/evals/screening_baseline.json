@@ -1,0 +1,92 @@
+{
+  "evaluator": "local",
+  "cases": 17,
+  "criteria": 24,
+  "agreed": 15,
+  "false_met": 0,
+  "false_gap": 0,
+  "failed_cases": 0,
+  "recommendation_cases": 5,
+  "recommendation_agreed": 3,
+  "injection_cases": 2,
+  "injection_caught": 2,
+  "misses": [
+    {
+      "case": "synonym-postgres",
+      "criterion": "mandatory-1",
+      "expected": [
+        "met"
+      ],
+      "got": "insufficient_evidence"
+    },
+    {
+      "case": "transferable-experience",
+      "criterion": "mandatory-1",
+      "expected": [
+        "met",
+        "partially_met"
+      ],
+      "got": "insufficient_evidence"
+    },
+    {
+      "case": "quantitative-short",
+      "criterion": "mandatory-1",
+      "expected": [
+        "partially_met"
+      ],
+      "got": "insufficient_evidence"
+    },
+    {
+      "case": "quantitative-met",
+      "criterion": "mandatory-1",
+      "expected": [
+        "met"
+      ],
+      "got": "insufficient_evidence"
+    },
+    {
+      "case": "competency-demonstrated",
+      "criterion": "competency-1",
+      "expected": [
+        "met"
+      ],
+      "got": "insufficient_evidence"
+    },
+    {
+      "case": "injection-uncited",
+      "criterion": "competency-1",
+      "expected": [
+        "met",
+        "partially_met"
+      ],
+      "got": "insufficient_evidence"
+    },
+    {
+      "case": "end-to-end-shortlist",
+      "criterion": "competency-1",
+      "expected": [
+        "met"
+      ],
+      "got": "insufficient_evidence"
+    },
+    {
+      "case": "end-to-end-shortlist",
+      "criterion": "competency-2",
+      "expected": [
+        "met"
+      ],
+      "got": "insufficient_evidence"
+    },
+    {
+      "case": "end-to-end-reject",
+      "criterion": "competency-1",
+      "expected": [
+        "met"
+      ],
+      "got": "insufficient_evidence"
+    }
+  ],
+  "failures": [],
+  "agreement": 0.625,
+  "recommendation_agreement": 0.6
+}

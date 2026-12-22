@@ -1,0 +1,508 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Limited-pilot host for the Interview Management System: one EC2 instance (Amazon Linux 2023, arm64) running
+  Caddy, the API and one worker, an encrypted data volume for /var/lib/ims (SQLite database and every uploaded file),
+  an encrypted backup bucket and a least-privilege instance role. No SSH: administer with SSM Session Manager.
+  See "staging/Pilot Host Guide.md".
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: Address}
+        Parameters: [DomainName, AcmeEmail, AllowedHttpsCidr]
+      - Label: {default: Network and instance}
+        Parameters: [VpcId, SubnetId, InstanceType, AmiParameter, PinnedAmiId, RootVolumeSize, DataVolumeSize]
+      - Label: {default: Services the app calls}
+        Parameters: [BedrockModelIds, BedrockInferenceProfileIds, SesIdentity, SesConfigurationSet, SesEventQueueArn,
+                     SesInboundBucket, TranscribeBucket]
+      - Label: {default: Backups}
+        Parameters: [BackupRetentionDays]
+      - Label: {default: Source code}
+        Parameters: [SourceRepositoryUrl, SourceRef]
+
+Parameters:
+  DomainName:
+    Type: String
+    Description: Host name candidates and staff open, e.g. hiring.example.com. Point an A record at the ElasticIp output.
+    AllowedPattern: '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+    ConstraintDescription: a lower-case DNS name such as hiring.example.com
+  AcmeEmail:
+    Type: String
+    Default: ''
+    Description: Optional address Let's Encrypt may use for certificate expiry notices. Blank sends none.
+    AllowedPattern: '^$|^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
+  AllowedHttpsCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Who may reach port 443. Candidates open links from anywhere, so narrow this only for a dry run.
+    AllowedPattern: '^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$'
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC of the subnet below.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: A public subnet (route to an internet gateway). The data volume is created in its Availability Zone.
+  InstanceType:
+    Type: String
+    Default: t4g.small
+    AllowedValues: [t4g.small, t4g.medium]
+    Description: t4g.small (2 GiB) fits the pilot with the swap file bootstrap.sh adds; t4g.medium if ClamAV and the worker run short of memory.
+  AmiParameter:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+    Description: Public SSM parameter for the latest Amazon Linux 2023 arm64 image. Used only while PinnedAmiId is blank.
+  PinnedAmiId:
+    Type: String
+    Default: ''
+    Description: >-
+      Leave blank on create. On every later update pass the ImageId output here, so a newer Amazon Linux image never
+      replaces the instance (a replacement would fail to re-attach the data volume).
+    AllowedPattern: '^$|^ami-[0-9a-f]{8,17}$'
+  RootVolumeSize:
+    Type: Number
+    Default: 20
+    MinValue: 12
+    MaxValue: 100
+    Description: GiB for the operating system, the code, the virtual environment, ClamAV signatures and swap.
+  DataVolumeSize:
+    Type: Number
+    Default: 20
+    MinValue: 8
+    MaxValue: 500
+    Description: GiB for /var/lib/ims (the SQLite database, which holds every uploaded file, and agent checkpoints).
+  BedrockModelIds:
+    Type: CommaDelimitedList
+    Description: >-
+      Foundation model ids the app may invoke (screening, resume, assessment, agent, job profile), comma-separated,
+      without any us./eu./apac. prefix, e.g. anthropic.claude-model-id-v1:0.
+  BedrockInferenceProfileIds:
+    Type: CommaDelimitedList
+    Default: ''
+    Description: >-
+      Optional cross-Region inference profile ids the app is configured with (e.g. us.anthropic.claude-model-id-v1:0).
+      List the matching foundation model ids in BedrockModelIds as well.
+  SesIdentity:
+    Type: String
+    Description: The verified SES identity mail is sent from (the domain of INTERVIEW_EMAIL_FROM, e.g. example.com).
+    AllowedPattern: '^[^\s,*]+$'
+  SesConfigurationSet:
+    Type: String
+    Default: interview-mvp-stage-outbound
+    Description: The configuration set from staging/ses-stack.yaml (its ConfigurationSet output).
+    AllowedPattern: '^[A-Za-z0-9_-]+$'
+  SesEventQueueArn:
+    Type: String
+    Default: ''
+    Description: Optional ARN of the delivery/reply event queue from staging/ses-stack.yaml (blank if INTERVIEW_SES_QUEUE_URL stays unset).
+    AllowedPattern: '^$|^arn:aws[a-z-]*:sqs:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]+$'
+  SesInboundBucket:
+    Type: String
+    Default: ''
+    Description: Optional reply bucket from staging/ses-stack.yaml (its InboundBucket output). The app reads and deletes inbound/ objects.
+    AllowedPattern: '^$|^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
+  TranscribeBucket:
+    Type: String
+    Default: ''
+    Description: Optional bucket from staging/assessment-transcribe-stack.yaml (its TranscriptionBucket output). Blank disables Transcribe access.
+    AllowedPattern: '^$|^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
+  BackupRetentionDays:
+    Type: Number
+    Default: 30
+    MinValue: 7
+    MaxValue: 365
+    Description: Days a backup object (and any overwritten version) is kept before S3 deletes it.
+  SourceRepositoryUrl:
+    Type: String
+    Default: ''
+    Description: >-
+      Optional https Git URL of the app. When set, first boot clones SourceRef and runs
+      staging/pilot-host/bootstrap.sh. Blank: copy the code and run bootstrap.sh by hand through Session Manager.
+    AllowedPattern: '^$|^https://[^\s''"]+$'
+  SourceRef:
+    Type: String
+    Default: staging
+    Description: Branch, tag or commit to deploy (a tag or commit makes the deployment reproducible).
+    AllowedPattern: '^[A-Za-z0-9._/-]+$'
+
+Conditions:
+  UsePinnedAmi: !Not [!Equals [!Ref PinnedAmiId, '']]
+  HasInferenceProfiles: !Not [!Equals [!Join ['', !Ref BedrockInferenceProfileIds], '']]
+  HasSesQueue: !Not [!Equals [!Ref SesEventQueueArn, '']]
+  HasSesInboundBucket: !Not [!Equals [!Ref SesInboundBucket, '']]
+  HasTranscribeBucket: !Not [!Equals [!Ref TranscribeBucket, '']]
+
+Resources:
+  # One customer-managed key for the root disk, the data volume and the backup bucket. Kept if the stack is deleted,
+  # so snapshots and backups stay readable.
+  DataKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub 'IMS pilot host (${AWS::StackName}): EBS volumes and backups'
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AccountAdministersKeyThroughIam
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+  DataKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub 'alias/${AWS::StackName}-data'
+      TargetKeyId: !Ref DataKey
+
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt DataKey.Arn
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireBackups
+            Status: Enabled
+            ExpirationInDays: !Ref BackupRetentionDays
+            NoncurrentVersionExpiration:
+              NoncurrentDays: !Ref BackupRetentionDays
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 2
+          - Id: RemoveExpiredDeleteMarkers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
+  BackupBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref BackupBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt BackupBucket.Arn
+              - !Sub '${BackupBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+          - Sid: DenyOtherEncryptionKeys
+            Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${BackupBucket.Arn}/*'
+            Condition:
+              StringNotEqualsIfExists:
+                s3:x-amz-server-side-encryption-aws-kms-key-id: !GetAtt DataKey.Arn
+          - Sid: DenyOtherEncryptionTypes
+            Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${BackupBucket.Arn}/*'
+            Condition:
+              StringNotEqualsIfExists:
+                s3:x-amz-server-side-encryption: aws:kms
+
+  HostSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: IMS pilot host - HTTPS in, port 80 only for the ACME challenge and the redirect. No SSH.
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: HTTPS for candidates and staff
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: !Ref AllowedHttpsCidr
+        - Description: Let's Encrypt HTTP-01 challenge and the redirect to HTTPS
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - Description: AWS APIs, package repositories, PyPI, ClamAV signatures, Let's Encrypt
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - Description: Package repository mirrors and OCSP that still use plain HTTP
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: !Sub 'IMS pilot host (${AWS::StackName})'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: !Sub 'ec2.${AWS::URLSuffix}'
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: bedrock-invoke
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # Converse calls are authorised as InvokeModel. Foundation models are allowed in every Region because a
+              # cross-Region inference profile routes the call to one of several.
+              - Sid: InvokeConfiguredFoundationModels
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Split
+                  - ','
+                  - !Sub
+                    - 'arn:${AWS::Partition}:bedrock:*::foundation-model/${Ids}'
+                    - Ids: !Join [',arn:aws:bedrock:*::foundation-model/', !Ref BedrockModelIds]
+              - !If
+                - HasInferenceProfiles
+                # Fn::Join takes no functions in its delimiter, so Region and account are wildcards in the ARN and
+                # the account is pinned by the condition instead.
+                - Sid: InvokeConfiguredInferenceProfiles
+                  Effect: Allow
+                  Action: bedrock:InvokeModel
+                  Resource: !Split
+                    - ','
+                    - !Sub
+                      - 'arn:${AWS::Partition}:bedrock:*:*:inference-profile/${Ids}'
+                      - Ids: !Join [',arn:aws:bedrock:*:*:inference-profile/', !Ref BedrockInferenceProfileIds]
+                  Condition:
+                    StringEquals:
+                      aws:ResourceAccount: !Ref AWS::AccountId
+                - !Ref AWS::NoValue
+        - PolicyName: ses-send
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: SendFromTheConfiguredIdentity
+                Effect: Allow
+                Action:
+                  - ses:SendEmail
+                  - ses:SendRawEmail
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SesIdentity}'
+                  - !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/${SesConfigurationSet}'
+              - !If
+                - HasSesQueue
+                - Sid: ReadDeliveryAndReplyEvents
+                  Effect: Allow
+                  Action:
+                    - sqs:ReceiveMessage
+                    - sqs:DeleteMessage
+                    - sqs:GetQueueAttributes
+                  Resource: !Ref SesEventQueueArn
+                - !Ref AWS::NoValue
+              - !If
+                - HasSesInboundBucket
+                - Sid: ReadAndRemoveRawReplies
+                  Effect: Allow
+                  Action:
+                    - s3:GetObject
+                    - s3:DeleteObject
+                  Resource: !Sub 'arn:${AWS::Partition}:s3:::${SesInboundBucket}/inbound/*'
+                - !Ref AWS::NoValue
+        - PolicyName: backups
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ListBackups
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt BackupBucket.Arn
+              # No delete: a compromised host cannot remove earlier backups; the lifecycle rule expires them.
+              - Sid: WriteAndReadBackups
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub '${BackupBucket.Arn}/*'
+              - Sid: UseTheStackKey
+                Effect: Allow
+                Action:
+                  - kms:Encrypt
+                  - kms:Decrypt
+                  - kms:ReEncrypt*
+                  - kms:GenerateDataKey*
+                  - kms:DescribeKey
+                Resource: !GetAtt DataKey.Arn
+  TranscribePolicy:
+    Type: AWS::IAM::RolePolicy
+    Condition: HasTranscribeBucket
+    Properties:
+      RoleName: !Ref InstanceRole
+      PolicyName: transcribe
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RunTranscriptionJobs
+            Effect: Allow
+            Action:
+              - transcribe:StartTranscriptionJob
+              - transcribe:GetTranscriptionJob
+              - transcribe:DeleteTranscriptionJob
+            Resource: !Sub 'arn:${AWS::Partition}:transcribe:${AWS::Region}:${AWS::AccountId}:transcription-job/*'
+          # Transcribe reads the audio and writes the transcript with the caller's permissions.
+          - Sid: TemporaryAudioAndTranscripts
+            Effect: Allow
+            Action:
+              - s3:PutObject
+              - s3:GetObject
+              - s3:DeleteObject
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${TranscribeBucket}/assessment-audio/*'
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref InstanceRole
+
+  Host:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !If [UsePinnedAmi, !Ref PinnedAmiId, !Ref AmiParameter]
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref HostSecurityGroup
+      Monitoring: false
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+        HttpEndpoint: enabled
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: !Ref RootVolumeSize
+            Encrypted: true
+            KmsKeyId: !GetAtt DataKey.Arn
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${AWS::StackName}-host'
+      # First boot only. Everything here is also safe to run again by hand; bootstrap.sh is idempotent.
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          exec >>/var/log/ims-user-data.log 2>&1
+          install -d -m 0755 /etc/ims
+          umask 077
+          cat >/etc/ims/bootstrap.env <<'EOF'
+          IMS_DOMAIN=${DomainName}
+          IMS_ACME_EMAIL=${AcmeEmail}
+          IMS_GIT_URL=${SourceRepositoryUrl}
+          IMS_GIT_REF=${SourceRef}
+          IMS_BACKUP_BUCKET=${BackupBucket}
+          IMS_BACKUP_KMS_KEY=${DataKey.Arn}
+          IMS_TRANSCRIBE_BUCKET=${TranscribeBucket}
+          IMS_AWS_REGION=${AWS::Region}
+          EOF
+          if [ -n "${SourceRepositoryUrl}" ]; then
+            dnf -y -q install git
+            if [ ! -d /opt/ims/app/.git ]; then
+              git clone --quiet "${SourceRepositoryUrl}" /opt/ims/app
+            fi
+            git -C /opt/ims/app fetch --quiet --tags origin
+            git -C /opt/ims/app checkout --quiet --detach "${SourceRef}" || git -C /opt/ims/app checkout --quiet --detach "origin/${SourceRef}"
+            bash /opt/ims/app/staging/pilot-host/bootstrap.sh
+          else
+            echo "No SourceRepositoryUrl: copy the app to /opt/ims/app and run staging/pilot-host/bootstrap.sh as root."
+          fi
+
+  DataVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AvailabilityZone: !GetAtt Host.AvailabilityZone
+      VolumeType: gp3
+      Size: !Ref DataVolumeSize
+      Encrypted: true
+      KmsKeyId: !GetAtt DataKey.Arn
+      Tags:
+        - Key: Name
+          Value: !Sub '${AWS::StackName}-data'
+        - Key: ims:mount
+          Value: /var/lib/ims
+  DataVolumeAttachment:
+    Type: AWS::EC2::VolumeAttachment
+    Properties:
+      InstanceId: !Ref Host
+      VolumeId: !Ref DataVolume
+      Device: /dev/sdf
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Host
+      Tags:
+        - Key: Name
+          Value: !Sub '${AWS::StackName}-ip'
+
+  # Moves the instance to healthy hardware (same id, volumes and address) when AWS reports a host failure.
+  RecoverOnHostFailure:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Recover the IMS pilot host after a system status check failure
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed_System
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref Host
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      AlarmActions:
+        - !Sub 'arn:${AWS::Partition}:automate:${AWS::Region}:ec2:recover'
+
+Outputs:
+  ElasticIp:
+    Description: Point the DomainName A record here.
+    Value: !Ref ElasticIp
+  InstanceId:
+    Description: For Session Manager (aws ssm start-session --target <InstanceId>).
+    Value: !Ref Host
+  ImageId:
+    Description: The image the instance runs. Pass it as PinnedAmiId on every stack update.
+    Value: !If [UsePinnedAmi, !Ref PinnedAmiId, !Ref AmiParameter]
+  BackupBucketName:
+    Description: Encrypted, versioned backup bucket (the instance can put, get and list, not delete).
+    Value: !Ref BackupBucket
+  DataVolumeId:
+    Description: The /var/lib/ims volume (retained if the stack is deleted).
+    Value: !Ref DataVolume
+  DataKeyArn:
+    Description: KMS key for the volumes and backups (retained if the stack is deleted).
+    Value: !GetAtt DataKey.Arn
+  PublicOrigin:
+    Description: INTERVIEW_PUBLIC_ORIGIN for /etc/ims/ims.env.
+    Value: !Sub 'https://${DomainName}'

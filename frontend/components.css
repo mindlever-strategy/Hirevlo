@@ -1,0 +1,25 @@
+/* Layout for the components reference page only (components.html). Components themselves live in style.css. */
+.cx-page { display: grid; gap: var(--space-24); }
+.cx-nav { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-12); }
+.cx-nav a { font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-decoration: none; }
+.cx-note { color: var(--n-500); font-size: var(--fs-md); margin: 0 0 var(--space-16); }
+.cx-demo { display: grid; gap: var(--space-12); padding: var(--space-16); border: 1px dashed var(--n-200); border-radius: var(--radius-10); background: var(--n-25); margin-bottom: var(--space-12); }
+.cx-demo:last-child { margin-bottom: 0; }
+.cx-label { color: var(--n-500); font-size: var(--fs-xs); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 1px; }
+.cx-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); }
+.cx-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-16); align-items: start; }
+.cx-code { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--n-600); overflow-wrap: anywhere; }
+.cx-group { margin: var(--space-16) 0 var(--space-8); font-size: var(--fs-base); }
+.cx-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-12); }
+.cx-swatch { display: grid; gap: var(--space-4); min-width: 0; }
+.cx-chip { --swatch: var(--n-100); height: 44px; border-radius: var(--radius-8); border: 1px solid var(--n-150); background: var(--swatch); }
+.cx-token { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-6) 0; border-top: 1px solid var(--n-100); min-width: 0; }
+.cx-token > .cx-code { flex: 0 0 150px; }
+.cx-bar { --bar: var(--space-16); height: var(--space-8); width: var(--bar); background: var(--b-500); border-radius: var(--radius-4); }
+.cx-radius { --r: var(--radius-8); flex: none; width: 48px; height: 48px; background: var(--b-100); border: 1px solid var(--b-300); border-radius: var(--r); }
+.cx-type { --size: var(--fs-base); font-size: var(--size); line-height: 1.3; }
+.cx-weight { --weight: var(--fw-regular); font-weight: var(--weight); font-size: var(--fs-lg); }
+.cx-fixture { max-width: 380px; }
+
+/* ?still freezes motion so the page can be screenshotted and compared (tests/test_components_visual.py). */
+.still *, .still *::before, .still *::after { animation: none !important; transition: none !important; caret-color: transparent; }
