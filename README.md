@@ -9,6 +9,8 @@ The [Phase 1 plan](Phase%201%20MVP%20Implementation%20Plan.md) defines the miles
 - `interview_mvp/__init__.py` preserves the existing `python -m interview_mvp` command and imports from the project root. The backend can also be run from `backend/`.
 - `tests/` contains the API and workflow regression suite. FastAPI serves the frontend on the same origin as the API, so one local server runs both applications.
 
+To run the app where candidates can reach it (HTTPS origin, upload scanning, staff MFA, the dress rehearsal), see [Running the app for a hosted pilot](docs/hosted-pilot.md).
+
 ## Candidate audio assessment
 
 After the recruiter approves an initial shortlist decision, open **Audio assessment**. Prepare two to four role-specific questions with evaluation rubrics, save the question draft, and ask the opening's hiring manager to approve and publish it. The recruiter can then create a private, seven-day candidate access link and share it with the intended candidate.
@@ -129,6 +131,15 @@ The opening's **Operations** panel summarizes task status, oldest eligible queue
 ```powershell
 python -m interview_mvp pause-email --reason "Investigating provider delivery"
 python -m interview_mvp resume-email --reason "Provider checks complete"
+```
+
+## Agents and the approval inbox
+
+Agents can prepare each step of the hiring flow and put it in **Approvals**, where a recruiter or hiring manager approves, edits or discards it. They never change a record or send an email by themselves. Every agent is off until `INTERVIEW_AGENTS` switches it on, for example `INTERVIEW_AGENTS=communication=propose,scheduling=propose`. See [docs/agents.md](docs/agents.md) for what each agent prepares, the settings, the evals and the optional MetricAI usage reporting. To stop all new agent work at once:
+
+```powershell
+python -m interview_mvp pause-agents --reason "Checking a wrong suggestion"
+python -m interview_mvp resume-agents --reason "Checked"
 ```
 
 Model cost estimates use the optional `INTERVIEW_MODEL_PRICING_JSON` setting. Supply the agreed per-million input and output token rates keyed by model ID. Usage and prices are displayed when available. For example, the configuration shape is `{"model-id":{"input_per_million_usd":0,"output_per_million_usd":0}}`, using the actual agreed rates in place of the example values.
