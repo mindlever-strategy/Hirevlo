@@ -92,8 +92,8 @@ use an agent on real candidates.
 | Decision brief | 18, 18, 18 of 18 | Pass | Nothing. Repeated after the number check stopped reading record ids as numbers; before that it scored 18, 13 and 18 |
 | Assessment design | 13, 13, 13 of 13 | Pass | Nothing. Repeated after the feedback to the model was fixed; before that it scored 11, 12 and 10 |
 
-The assessment design checks do not judge how good a drafted question
-is, only that it follows the rules, so the hiring manager has to read each one.
+The assessment design checks only show that a drafted question follows the rules, not that it is a good question. The hiring
+manager has to read each one before approving it.
 
 ## Usage reporting to MetricAI
 
