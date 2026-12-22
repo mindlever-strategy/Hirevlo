@@ -438,13 +438,15 @@ class Workflow:
                            (document_id, application_id))
             return dict(document) | {"contents": blobs.read(connection, blobs.RESUMES, document)}
 
-    def history(self, actor, opening_id):
+    def history(self, actor, opening_id, before=None):
+        """The newest 100 events, or the 100 just before event `before`."""
         with self.database.connect() as connection:
             opening_for(connection, opening_id, actor)
             rows = connection.execute(
                 """SELECT audit_events.*, COALESCE(staff.username, audit_events.actor) AS reviewer
                    FROM audit_events LEFT JOIN staff ON staff.id = audit_events.actor
-                   WHERE opening_id = ? ORDER BY id DESC LIMIT 100""", (opening_id,),
+                   WHERE opening_id = ?""" + (" AND audit_events.id < ?" if before else "") + """
+                   ORDER BY audit_events.id DESC LIMIT 100""", (opening_id, before) if before else (opening_id,),
             )
             return [dict(row) | {
                 "previous_value": json.loads(row["previous_value"]), "updated_value": json.loads(row["updated_value"]),

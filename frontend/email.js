@@ -238,22 +238,27 @@ function replyPreview(reply) {
   return row;
 }
 
+const mailPlaces = new Map();   // candidate -> { filter, message }
+
+function mailKind(message) {
+  if (message.template === "booking_cancelled") return "Interview cancellation";
+  if (message.invite_kind) return message.invite_kind === "booking" ? "Interview booking" : "Round invitation";
+  return pretty(message.template);
+}
+
+// One candidate's messages like a mailbox: the list on the left, one message on the right.
 function candidateEmailPanel(email, opening, applicationBase, base) {
   const recruiter = opening.roles.includes("recruiter");
   const canDraft = recruiter && email.can_draft && ["active", "paused"].includes(opening.state);
-  const panel = section("Conversation history");
-  panel.className = "conversation-thread";
-  if (!email.dispatch_configured && recruiter) {
-    panel.append(node("p", "Outbound delivery is awaiting provider configuration.", { class: "muted" }));
-  }
-  if (email.messages.length || email.replies.length) {
-    const refresh = node("button", "Refresh email history", { type: "button" });
-    refresh.addEventListener("click", render);
-    refresh.classList.add("quiet-button");
-    panel.append(refresh);
-  }
-  const timeline = email.messages.map(message => ({ time: message.created_at,
-    element: emailMessage(message, applicationBase, base, opening, recruiter) }));
+  const place = mailPlaces.get(applicationBase) || { filter: "all", message: null };
+  mailPlaces.set(applicationBase, place);
+  const items = email.messages.map(message => {
+    const sent = message.sends.find(send => send.version_id === message.current.id);
+    return { id: message.id, time: message.created_at, subject: message.current.subject, from: "Recruiter · " + mailKind(message),
+      status: sent ? deliveryLabel(sent.delivery) : "Draft", tone: sent ? stageTone(sent.delivery) : "attention", box: sent ? "sent" : "draft",
+      waiting: sent ? stageTone(sent.delivery) === "danger" : message.decision_current && !message.locked,
+      element: emailMessage(message, applicationBase, base, opening, recruiter) };
+  });
   for (const reply of email.replies) {
     const row = node("div", null, { class: "thread-message incoming-message" });
     const header = node("div", null, { class: "thread-message-header" });
@@ -268,19 +273,87 @@ function candidateEmailPanel(email, opening, applicationBase, base) {
       row.append(form([field("justification", "Reason for acknowledging this reply")], "Prepare acknowledgment",
         body => api(applicationBase + "/email/messages", { method: "POST", body: { ...body, reply_id: reply.id } })));
     }
-    timeline.push({ time: reply.received_at, element: row });
+    items.push({ id: reply.id, time: reply.received_at, subject: reply.subject, from: "Candidate · reply", box: "reply",
+      status: reply.handled_at ? "Handled" : "Needs attention", tone: reply.handled_at ? "success" : "attention",
+      waiting: !reply.handled_at, element: row });
   }
-  timeline.sort((a, b) => new Date(a.time) - new Date(b.time));
-  const thread = node("div", null, { class: "thread-timeline" });
-  if (timeline.length) thread.append(...timeline.map(event => event.element));
-  else thread.append(node("p", "No messages yet.", { class: "empty-state" }));
-  panel.append(thread);
+  items.sort((a, b) => new Date(b.time) - new Date(a.time));
+
+  const panel = node("section", null, { class: "mailbox fit-fill", "aria-label": "Conversation history" });
+  const tools = node("div", null, { class: "mail-tools" });
+  const filters = node("div", null, { class: "shortlist-filters", role: "group", "aria-label": "Show messages" });
+  tools.append(filters);
   if (canDraft && !email.messages.some(item => item.reply_id === null && !item.invite_kind && item.decision_current)) {
     const compose = section("Prepare candidate email", form([field("justification", "Reason for drafting this email")], "Prepare draft ✦",
       body => api(applicationBase + "/email/messages", { method: "POST", body })));
-    compose.className = "composer thread-composer";
-    panel.append(compose);
+    compose.className = "composer";
+    tools.append(button("New email", () => open({ id: "compose", element: compose }), true));
   }
+  const refresh = button("Refresh", render);
+  refresh.classList.add("quiet-button");
+  tools.append(refresh);
+  panel.append(tools);
+  if (!email.dispatch_configured && recruiter) panel.append(node("p", "Outbound delivery is awaiting provider configuration.", { class: "muted" }));
+
+  const rows = node("div", null, { class: "mail-list" });
+  const column = node("div", null, { class: "list-column" });
+  column.append(rows);
+  const reader = node("div", null, { class: "reader" });
+  const position = node("small", "", { class: "list-count" });
+  const newer = button("↑ Newer", () => step(-1));
+  const older = button("↓ Older", () => step(1));
+  const steps = node("div", null, { class: "reader-steps" });
+  steps.append(position, newer, older);
+  const readerColumn = node("div", null, { class: "reader-column" });
+  readerColumn.append(steps, reader);
+  const body = node("div", null, { class: "list-and-reader" });
+  body.append(column, readerColumn);
+  panel.append(body);
+
+  const buttons = new Map(items.map(item => {
+    const row = node("button", null, { type: "button", class: "mail-row" + (item.waiting ? " waiting" : ""), "aria-pressed": "false" });
+    const top = node("span", null, { class: "mail-row-top" });
+    top.append(node("small", item.from), node("time", new Date(item.time).toLocaleDateString(undefined, { day: "numeric", month: "short" }), { datetime: item.time }));
+    row.append(top, node("strong", item.subject), pill(item.status, item.tone));
+    row.addEventListener("click", () => open(item));
+    return [item.id, row];
+  }));
+  const boxes = [["all", "All", () => true], ["waiting", "Needs attention", item => item.waiting], ["reply", "Replies", item => item.box === "reply"],
+    ["draft", "Drafts", item => item.box === "draft"], ["sent", "Sent", item => item.box === "sent"]]
+    .map(([id, label, matches]) => ({ id, label, items: items.filter(matches) })).filter(box => box.id === "all" || box.items.length);
+  if (!boxes.some(box => box.id === place.filter)) place.filter = "all";
+  const visible = () => boxes.find(box => box.id === place.filter).items;
+  const first = () => visible().find(item => item.id === place.message) || visible().find(item => item.waiting) || visible()[0];
+
+  const listing = fitRegion(rows, { key: "mail:" + applicationBase, label: "Message pages", reveal: buttons.get(first()?.id) });
+  const reading = fitRegion(reader, { key: "mail-reader:" + applicationBase, label: "Pages of this message" });
+
+  function open(item) {
+    place.message = item?.id || null;
+    for (const [id, row] of buttons) row.setAttribute("aria-pressed", String(id === item?.id));
+    const index = visible().indexOf(item);
+    position.textContent = index >= 0 ? "Message " + (index + 1) + " of " + visible().length : "";
+    steps.hidden = index < 0;
+    newer.disabled = index <= 0;
+    older.disabled = index === visible().length - 1;
+    reading.show([item ? item.element : node("p", "No messages yet.", { class: "empty-state" })], "mail-message:" + (item?.id || applicationBase));
+  }
+  function step(by) {
+    const item = visible()[visible().findIndex(candidate => candidate.id === place.message) + by];
+    if (!item) return;
+    open(item);
+    listing.reveal(buttons.get(item.id));
+  }
+  function draw() {
+    filters.replaceChildren(...boxes.map(box => {
+      const chip = button(box.label + " " + box.items.length, () => { place.filter = box.id; draw(); listing.first(); });
+      chip.setAttribute("aria-pressed", String(box.id === place.filter));
+      return chip;
+    }));
+    listing.flow.replaceChildren(...(visible().length ? visible().map(item => buttons.get(item.id)) : [node("p", "No messages yet.", { class: "empty-state" })]));
+    open(first());
+  }
+  draw();
   return panel;
 }
 

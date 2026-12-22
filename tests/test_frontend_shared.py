@@ -67,3 +67,19 @@ def test_components_page_only_uses_classes_that_exist():
     # classes used only as JS hooks or inside generated content
     missing = sorted(c for c in used if not re.search(r"\." + re.escape(c) + r"(?![\w-])", css))
     assert not missing, f"classes with no CSS: {missing}"
+
+
+def test_staff_screens_fit_the_window():
+    """The staff workspace turns pages instead of scrolling: the layout files are loaded and every screen goes through them."""
+    page = (FRONTEND / "index.html").read_text(encoding="utf-8")
+    assert "/assets/workspace.css" in page and "/assets/workspace.js" in page
+    assert "page.replaceChildren(...fitContent(" in (FRONTEND / "dashboard.js").read_text(encoding="utf-8")
+    # The page turner measures with the same gap that the stylesheet puts between pages.
+    gap = re.search(r"FIT_GAP = (\d+)", (FRONTEND / "workspace.js").read_text(encoding="utf-8")).group(1)
+    assert re.search(r"\.fit-flow \{[^}]*column-gap: var\(--space-" + gap + r"\)", (FRONTEND / "workspace.css").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("name", ["index", "candidate", "round", "book", "status"])
+def test_every_page_shows_the_company_logo(name):
+    assert 'src="/assets/logo.png"' in (FRONTEND / f"{name}.html").read_text(encoding="utf-8")
+    assert (FRONTEND / "logo.png").is_file() and (FRONTEND / "logo-mark.png").is_file()

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import Annotated, Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
-from fastapi import Depends, FastAPI, Header, Request, Response
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -1208,8 +1208,8 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
                                          body.resolution, body.justification)
 
     @app.get("/api/openings/{opening_id}/audit")
-    def history(opening_id: str, staff: Staff):
-        return workflow.history(staff["id"], opening_id)
+    def history(opening_id: str, staff: Staff, before: Annotated[int | None, Query(ge=1)] = None):
+        return workflow.history(staff["id"], opening_id, before)
 
     @app.post("/api/openings/{opening_id}/tasks/{task_id}/retry")
     def retry(opening_id: str, task_id: str, body: Command, staff: Staff):
