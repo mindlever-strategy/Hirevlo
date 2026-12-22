@@ -1,0 +1,32 @@
+# Nightly encrypted backup of the pilot database (docs/Backup and Restore.md). Started by ims-backup.timer.
+# Installed beside ims-api.service and ims-worker.service; same user, paths and settings file. /etc/ims/ims.env must
+# set INTERVIEW_BACKUP_URL=s3://<BackupBucket>/pilot and INTERVIEW_BACKUP_KMS_KEY=<DataKey ARN> (stack outputs).
+[Unit]
+Description=IMS nightly encrypted database backup
+Documentation=file:///opt/ims/app/docs/Backup%20and%20Restore.md
+Wants=network-online.target
+After=network-online.target
+# The database lives on the encrypted data volume: never run without it mounted.
+RequiresMountsFor=/var/lib/ims
+
+[Service]
+Type=oneshot
+User=ims
+Group=ims
+WorkingDirectory=/opt/ims/app
+EnvironmentFile=/etc/ims/ims.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/ims/venv/bin/python -m interview_mvp --db /var/lib/ims/recruiting.db backup
+# The online copy runs while ims-api and ims-worker keep serving; keep it out of their way.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ims
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
