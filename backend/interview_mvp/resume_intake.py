@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from .scanning import NoScanner, file_problem
 from . import blobs
 from .database import Database, WorkflowError, audit, encode, identifier, one, timestamp
 from .resume_documents import extract_sources, filename_only, validate_upload
@@ -107,8 +108,9 @@ def persist_extraction(connection, application, document_id, profile):
 
 
 class ResumeIntake:
-    def __init__(self, database: Database):
+    def __init__(self, database: Database, scanner=None):
         self.database = database
+        self.scanner = scanner if scanner is not None else NoScanner()
 
     def authorize_upload(self, actor, opening_id):
         with self.database.connect() as connection:
@@ -119,6 +121,9 @@ class ResumeIntake:
         for item in files:
             filename = filename_only(item.filename)
             error = item.error or validate_upload(filename, item.data)
+            if not error:
+                # Before anything is stored. No verdict (scanner down) fails the whole batch with nothing kept.
+                error = file_problem(self.scanner, item.data)
             digest = hashlib.sha256(item.data).hexdigest()
             prepared.append((filename, item.data, error, digest))
         manifest = encode([(filename, digest, error) for filename, _, error, digest in prepared])
@@ -202,7 +207,12 @@ class ResumeIntake:
                 (application_id,),
             )]
             return {"current": exposed_profile(row) if row else None, "revisions": revisions,
-                    "duplicates": duplicates_for(connection, application_id)}
+                    "duplicates": duplicates_for(connection, application_id),
+                    # The flag sits on the later application and only holds that one up. Show it on the earlier one too.
+                    "matched_by": [dict(item) for item in connection.execute(
+                        """SELECT d.application_id, d.signal, d.resolution, a.name FROM resume_duplicates d
+                           JOIN applications a ON a.id = d.application_id WHERE d.match_application_id = ? ORDER BY a.name, a.id""",
+                        (application_id,))]}
 
     def update_profile(self, actor, opening_id, application_id, expected_version, expected_revision,
                        values: ResumeValues, justification, *, verify, acknowledge_unknowns):

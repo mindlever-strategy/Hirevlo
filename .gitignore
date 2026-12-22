@@ -2,3 +2,13 @@
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Internal notes: staging hostnames, contact addresses and the security review. Kept locally on purpose,
+# never pushed to the public repository (originals are on the local branch internal-docs).
+/handoff.md
+/M6 Pilot Operating Guide.md
+/M6 Release Validation.md
+/staging/AWS Staging Guide.md
+/staging/SES DNS Setup.md
+/staging/Staging Status.md
+/docs/security-review/

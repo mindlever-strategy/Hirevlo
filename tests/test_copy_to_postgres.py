@@ -1,6 +1,7 @@
 """The one-off SQLite -> PostgreSQL copy: row counts and checksums must match, and a bad copy must leave nothing behind."""
 
 import hashlib
+from pathlib import Path
 import uuid
 
 import pytest
@@ -9,6 +10,9 @@ from interview_mvp.blobs import LocalDiskBlobStore
 from interview_mvp.copy_to_postgres import copy_to_postgres
 from interview_mvp.postgres import PostgresDatabase
 from test_m1 import REASON, REQUEST, active_opening, application, environment, upload  # noqa: F401
+
+LATEST_MIGRATION = max(int(path.name[:3]) for path in
+                       (Path(__file__).resolve().parents[1] / "backend" / "interview_mvp" / "migrations").glob("[0-9][0-9][0-9]_*.sql"))
 
 
 @pytest.fixture
@@ -53,7 +57,7 @@ def test_a_copy_matches_the_source_row_for_row(source, target):
         for table in report["tables"]:
             assert sqlite.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == \
                 postgres.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], table
-        assert postgres.execute("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").fetchone()[0] == 18
+        assert postgres.execute("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1").fetchone()[0] == LATEST_MIGRATION
 
     # The copy is usable: the same application code reads it, new rows get fresh identities, audit stays append-only.
     with target.connect(write=True) as postgres:

@@ -5,6 +5,23 @@ import uuid
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def no_real_aws(monkeypatch):
+    """A test that would reach a real AWS endpoint (a model call, say) fails instead. Local stand-ins stay reachable."""
+    try:
+        from botocore.httpsession import URLLib3Session
+    except ImportError:
+        return
+    send = URLLib3Session.send
+
+    def guarded(self, request):
+        if not request.url.split("://", 1)[-1].startswith(("127.0.0.1", "localhost")):
+            raise AssertionError("A test tried to reach AWS: " + request.url.split("?")[0].split("://", 1)[-1].split("/")[0])
+        return send(self, request)
+    monkeypatch.setattr(URLLib3Session, "send", guarded)
+
+
 DEFAULT_POSTGRES_URL = "postgresql://ims_test:ims_test@127.0.0.1:55432/ims_test"
 START_HINT = "start it with: docker compose up -d postgres (or set INTERVIEW_TEST_POSTGRES_URL)"
 

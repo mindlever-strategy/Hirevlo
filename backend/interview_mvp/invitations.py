@@ -19,6 +19,7 @@ from .workflow import application_for, check_opening_state, opening_for
 
 
 KINDS = {"async_voice": "voice", "knockout": "round", "written_test": "round", "take_home": "round", "live_interview": "booking"}
+LINK, EXPIRES = "[private link]", "[expiry date]"
 SESSION_TABLES = {"voice": "assessment_sessions", "round": "round_sessions", "booking": "interview_bookings"}
 TEMPLATES = {
     "voice": ("Next step for your {role} application: {round}",
@@ -34,6 +35,14 @@ TEMPLATES = {
                 "{link}\n\nThe link is personal to you and stays open until {expires}. You can change your time until two hours "
                 "before the interview.\n\nRecruiting team"),
 }
+
+
+def invitation_preview(application, opening, round_):
+    """The invitation as a recruiter reviews it before any link exists."""
+    fields = {"name": " ".join(application["name"].split()), "role": " ".join(opening["title"].split()), "round": round_["name"],
+              "link": LINK, "expires": EXPIRES}
+    subject, body = (part.format(**fields) for part in TEMPLATES[KINDS[round_["kind"]]])
+    return subject[:200], body
 
 
 def invitation_is_current(connection, opening, application, message):
@@ -99,7 +108,9 @@ class Invitations:
         self.database = database
         self.email = email
 
-    def draft(self, actor, opening_id, application_id, round_id, base_url, justification):
+    def draft(self, actor, opening_id, application_id, round_id, base_url, justification, *, content=None):
+        """``content`` is an optional (subject, body) approved in the inbox, holding LINK and EXPIRES in place of the
+        link that only exists once this draft issues it."""
         base = _base(base_url)
         with self.database.connect(write=True) as connection:
             opening = opening_for(connection, opening_id, actor, "recruiter")
@@ -132,7 +143,10 @@ class Invitations:
                 path = "/book/"
             fields = {"name": " ".join(application["name"].split()), "role": " ".join(opening["title"].split()), "round": round_["name"],
                       "link": base + path + token, "expires": datetime.fromtimestamp(expires, timezone.utc).strftime("%d %B %Y")}
-            subject, body = (part.format(**fields) for part in TEMPLATES[kind])
+            if content is None:
+                subject, body = (part.format(**fields) for part in TEMPLATES[kind])
+            else:
+                subject, body = (part.replace(LINK, fields["link"]).replace(EXPIRES, fields["expires"]) for part in content)
             message_id = identifier()
             connection.execute("""INSERT INTO email_messages (id, application_id, decision_id, reply_id, template, thread_token, created_by,
                                   created_at, invite_kind, invite_round_id, invite_session_id, invite_link_digest)

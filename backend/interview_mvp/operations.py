@@ -1,3 +1,5 @@
+import json
+import os
 from datetime import datetime, timedelta, timezone
 import math
 
@@ -22,6 +24,26 @@ def set_dispatch_pause(database, paused, actor, reason):
         connection.execute(
             """INSERT INTO release_control_events (previous_paused, updated_paused, actor, justification, occurred_at)
                VALUES (?, ?, ?, ?, ?)""", (int(previous), int(paused), actor, reason.strip(), changed),
+        )
+        return True
+
+
+def agents_paused(connection):
+    return bool(one(connection, "SELECT agents_paused FROM release_controls WHERE id = 1")["agents_paused"])
+
+
+def set_agents_pause(database, paused, actor, reason):
+    """Stop or restart all new agent work. What agents already prepared can still be approved or rejected."""
+    if not reason.strip():
+        raise WorkflowError(400, "A reason is required for changing the agents pause.")
+    with database.connect(write=True) as connection:
+        previous = agents_paused(connection)
+        if previous == paused:
+            return False
+        connection.execute("UPDATE release_controls SET agents_paused = ? WHERE id = 1", (int(paused),))
+        connection.execute(
+            """INSERT INTO release_control_events (previous_paused, updated_paused, actor, justification, occurred_at, control)
+               VALUES (?, ?, ?, ?, ?, 'agents')""", (int(previous), int(paused), actor, reason.strip(), timestamp()),
         )
         return True
 
@@ -115,12 +137,83 @@ def opening_operations(database, opening_id, actor):
                  SELECT 1 FROM applications WHERE opening_id <> ? AND email = r.sender COLLATE NOCASE
                )""", (opening_id, opening_id),
         ).fetchone()[0]
-        return {
+        result = {
             "opening_state": opening["state"], "dispatch_paused": bool(control["email_paused"]),
             "dispatch_changed_at": control["changed_at"], "tasks": tasks,
             "oldest_eligible_queue_age_seconds": max(0, int(now.timestamp() - oldest)) if oldest is not None else None,
             "pending_approvals": _pending(connection, opening_id, now),
             "resumes_processed_last_hour": parsed, "model_calls": models,
             "email_delivery": deliveries, "unmatched_replies": unmatched,
+            "agent_work": agent_work_summary(connection, opening_id),
             "generated_at": timestamp(),
         }
+    result["agent_shadow"] = agent_shadow_summary(database, opening_id)
+    return result
+
+
+STAGE_AGENTS = {"reply": "communication"}
+FOR_READING = {"final.brief", "interview.brief"}
+
+
+def _only_filled_in(row):
+    """The person only filled in what the agent left open, such as an outcome it had no rule for or a meeting link."""
+    before, after = json.loads(row["payload"] or "{}"), json.loads(row["final_payload"] or "{}")
+    return all(before.get(name) in (None, "") for name in after if after[name] != before.get(name))
+
+
+def agent_work_summary(connection, opening_id):
+    """Per agent: what people did with what it prepared, and what it cost. `unchanged` over everything decided shows how
+    often the agent's version was good enough as it was."""
+    agents = {}
+
+    def entry(name):
+        return agents.setdefault(name, {"agent": name, "prepared": 0, "waiting": 0, "unchanged": 0, "filled_in": 0, "edited": 0, "for_reading": 0, "discarded": 0, "out_of_date": 0,
+                                        "done_by_hand": 0, "not_applied": 0, "shadow": 0, "calls": 0, "seconds": 0.0, "usd": 0.0, "unpriced_calls": 0})
+    for row in connection.execute("""SELECT p.agent, p.action, p.shadow, p.status, p.outcome, p.payload, p.final_payload FROM agent_proposals p WHERE p.opening_id = ?""", (opening_id,)):
+        item, outcome = entry(row["agent"]), json.loads(row["outcome"] or "{}")
+        if row["shadow"]:
+            item["shadow"] += 1
+            continue
+        item["prepared"] += 1
+        if row["action"] in FOR_READING:
+            item["for_reading"] += 1
+            continue
+        item["filled_in" if row["status"] == "approved" and outcome.get("edited") and _only_filled_in(row) else
+             "edited" if row["status"] == "approved" and outcome.get("edited") else
+             "done_by_hand" if row["status"] == "stale" and outcome.get("done_by_person") else
+             {"approved": "unchanged", "rejected": "discarded", "stale": "out_of_date", "failed": "not_applied"}.get(row["status"], "waiting")] += 1
+    from .agents.mode import AGENTS
+    for row in connection.execute("""SELECT stage, COUNT(*) AS calls, SUM(latency_ms) AS ms, SUM(estimated_usd) AS usd, COUNT(estimated_usd) AS priced
+                                     FROM model_calls WHERE opening_id = ? GROUP BY stage""", (opening_id,)):
+        name = STAGE_AGENTS.get(row["stage"], row["stage"])
+        if name in AGENTS:
+            item = entry(name)
+            item["calls"] += row["calls"]
+            item["seconds"] = round(item["seconds"] + (row["ms"] or 0) / 1000, 1)
+            item["usd"] = round(item["usd"] + (row["usd"] or 0), 6)
+            item["unpriced_calls"] += row["calls"] - row["priced"]
+    return [agents[name] for name in AGENTS if name in agents]
+
+
+def agent_shadow_summary(database, opening_id, environ=None):
+    """How the screening agent compares with the recommended screening for this opening (shadow mode), for staff.
+
+    Read after the caller's access check. Empty in single mode with no stored runs, so the panel hides it."""
+    from .agents.mode import screening_mode
+    from .agents.run import agreement_report
+
+    mode = screening_mode(os.environ if environ is None else environ)
+    report = agreement_report(database, opening_id)
+    if mode == "single" and not report["runs"]:
+        return None
+    recommendations = report["recommendation_agreement"]
+    return {
+        "mode": mode, "runs": report["runs"], "compared": report["compared"],
+        "halted": report["halted"], "failed": report["failed"],
+        "recommendation_agreement": (round(recommendations["agree"] / recommendations["total"], 4)
+                                     if recommendations["total"] else None),
+        "per_criterion": report["per_criterion"],
+        "disagreements": report["disagreements"][:20], "disagreement_count": len(report["disagreements"]),
+        "usd_per_run": report["cost"]["usd_per_run"], "seconds_per_run": report["cost"]["seconds_per_run"],
+        "usd_unknown_runs": report["cost"]["usd_unknown_runs"],
+    }

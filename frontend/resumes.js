@@ -384,7 +384,7 @@ function resumeProfileReview(application, opening, applicationBase, review) {
   return panel;
 }
 
-function duplicateReview(application, opening, applicationBase, duplicates) {
+function duplicateReview(application, opening, applicationBase, duplicates, matchedBy = []) {
   const recruiter = opening.roles.includes("recruiter");
   const editable = recruiter && ["draft", "active"].includes(opening.state);
   const panel = section("Duplicate review");
@@ -414,6 +414,13 @@ function duplicateReview(application, opening, applicationBase, duplicates) {
       }));
     }
     return row;
-  }), "No duplicate matches."));
+  }), matchedBy.length ? "This record has no open question of its own." : "No duplicate matches."));
+  // The question is settled on the later application; this is the other side of it.
+  for (const match of matchedBy) {
+    const note = node("p");
+    note.append(node("a", match.name, { href: "#" + opening.id + "/" + match.application_id }),
+      node("span", " was flagged as a possible duplicate of this candidate (" + (match.resolution ? pretty(match.resolution).toLowerCase() : "needs review there") + ")."));
+    panel.append(note);
+  }
   return panel;
 }

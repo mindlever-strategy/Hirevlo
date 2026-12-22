@@ -190,7 +190,9 @@ class Interviewers:
             own = connection.execute("SELECT * FROM interview_feedback WHERE round_id=? AND application_id=? AND staff_id=? ORDER BY revision DESC LIMIT 1",
                                      (round_id, application_id, actor)).fetchone()
             identity = interview_evidence(connection, opening, application_id, round_id)
+            from .agents.proposals import interview_brief
             return {"candidate_name": application["name"], "role_title": opening["title"], "experience": experience,
+                    "brief": interview_brief(connection, round_id, application_id),
                     "earlier_evidence": prior, "scorecard": scorecard, "identity": identity,
                     "feedback": dict(own) if own else None, "booking_revision": booking["revision"]}
 

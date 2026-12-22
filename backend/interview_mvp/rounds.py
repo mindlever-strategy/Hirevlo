@@ -15,6 +15,7 @@ from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
+from .scanning import NoScanner, file_problem
 from .assessment import InvalidAssessmentLink
 from .candidate_access import browser_allowed, require_browser, verification_prompt
 from .identity import template_approved
@@ -298,8 +299,9 @@ def _interview_identity(connection, opening, application_id, round_id):
 
 
 class RoundWork:
-    def __init__(self, database):
+    def __init__(self, database, scanner=None):
         self.database = database
+        self.scanner = scanner if scanner is not None else NoScanner()
 
     # Staff: content and participants
 
@@ -544,6 +546,10 @@ class RoundWork:
     def save_upload(self, token, filename, data, browser=None):
         if len(data) > MAX_UPLOAD_BYTES or not data.startswith(b"%PDF-"):
             raise WorkflowError(422, "Upload a PDF file of up to 10 MB.")
+        self.authorize_upload(token, browser)            # do not spend a scan on a link that can't upload
+        problem = file_problem(self.scanner, data)
+        if problem:
+            raise WorkflowError(422, problem)
         name = "".join(ch for ch in filename if ch.isalnum() or ch in " ._-")[:120].strip() or "submission.pdf"
         with self.database.connect(write=True) as connection:
             session, opening, _, round_, content = self._access(connection, token, mutable=True, browser=browser)

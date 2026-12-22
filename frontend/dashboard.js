@@ -269,8 +269,10 @@ function login() {
   username.querySelector("input").autocomplete = "username";
   const password = field("password", "Password", { type: "password" });
   password.querySelector("input").autocomplete = "current-password";
+  const code = field("code", "Authenticator code (if your account uses one)", { optional: true });
+  Object.assign(code.querySelector("input"), { autocomplete: "one-time-code", inputMode: "numeric", maxLength: 6 });
   const panel = section("Welcome back", node("p", "Sign in to your hiring workspace.", { class: "muted" }), form(
-    [username, password],
+    [username, password, code],
     "Sign in",
     async (body) => { staff = await api("/session", { method: "POST", body }); },
   ));
@@ -325,16 +327,18 @@ function showCreate() {
   }
 }
 
-function renderNavigation(openings, route, applicationId) {
+function renderNavigation(openings, route, applicationId, inbox) {
   function navItem(href, label, icon, active, className = "") {
     const link = node("a", null, { href, class: "nav-link " + className + (active ? " active" : "") });
     link.append(node("span", icon, { class: "nav-icon", "aria-hidden": "true" }), node("span", label));
     if (active) link.setAttribute("aria-current", "page");
     return link;
   }
+  const waiting = (inbox?.items || []).filter(item => item.can_decide).length;
   const primary = node("div", null, { class: "primary-navigation" });
   primary.append(navItem("#", "New hiring brief", "+", !route, "new-brief-nav"),
     navItem("#dashboard", "Hiring dashboard", "▤", route === "dashboard"),
+    ...(inbox?.enabled ? [navItem("#approvals", "Approvals" + (waiting ? " · " + waiting : ""), "✓", route === "approvals")] : []),
     navItem("#conversations", "Conversations", "◎", route === "conversations"),
     navItem("#interviews", "My interviews", "◷", route === "interviews"));
   const groups = node("div", null, { class: "nav-group" });
@@ -357,6 +361,7 @@ function setBreadcrumb(opening, application, route) {
   const items = [node("a", "Hiring", { href: "#" })];
   if (!opening && route === "dashboard") items.push(node("span", "/", { class: "crumb-divider" }), node("span", "Dashboard"));
   if (!opening && route === "conversations") items.push(node("span", "/", { class: "crumb-divider" }), node("span", "Conversations"));
+  if (!opening && route === "approvals") items.push(node("span", "/", { class: "crumb-divider" }), node("span", "Approvals"));
   if (!opening && route === "interviews") items.push(node("span", "/", { class: "crumb-divider" }), node("span", "My interviews"));
   if (opening) {
     items.push(node("span", "/", { class: "crumb-divider", "aria-hidden": "true" }),
@@ -570,8 +575,10 @@ function conversationsView(openings, applicationGroups, selected, selectedOpenin
   return [pageHeading("", "Candidate conversations", "Review candidate drafts, delivery history and replies in one place."), inbox];
 }
 
-function taskRow(task, base, allowRetry) {
+function taskRow(task, base, allowRetry, candidate) {
   const row = node("div");
+  if (candidate) row.append(node("p"));
+  if (candidate) row.lastChild.append(node("a", candidate.name, { href: "#" + candidate.opening_id + "/" + candidate.id }));
   row.append(node("strong", pretty(task.kind)), node("p",
     pretty(task.status) + " · " + task.attempts + (task.attempts === 1 ? " attempt" : " attempts"),
     { class: "muted" }));
@@ -806,7 +813,7 @@ function criteriaView(opening, criteria, base) {
   return panel;
 }
 
-function openingView(opening, applications, criteria, events, batches, screening, unmatched, operations, plan, voice, work, base, closure) {
+function openingView(opening, applications, criteria, events, batches, screening, unmatched, operations, plan, voice, work, base, closure, inbox) {
   // The overview cards follow the first voice round, as before plans existed.
   const empty = { latest: null, published: null, participants: [] };
   const assessmentState = voice[0]?.state || empty;
@@ -825,9 +832,10 @@ function openingView(opening, applications, criteria, events, batches, screening
   const stats = node("div", null, { class: "stats-row" });
   stats.append(stat("Candidates", applications.length), stat("Needs review", reviewCount),
     stat("Processing", queuedCount), stat("Exceptions", exceptionCount));
+  const people = new Map(applications.map(application => [application.id, application]));
   const tasks = section("Work in progress & exceptions", list(
     opening.tasks.map((task) => taskRow(task, base, recruiter &&
-      (opening.state === "active" || (opening.state === "draft" && task.kind === "parse_resume")))),
+      (opening.state === "active" || (opening.state === "draft" && task.kind === "parse_resume")), people.get(task.application_id))),
     "No pending or failed tasks."));
   const pipeline = section("Candidate pipeline");
   const stages = node("div", null, { class: "pipeline" });
@@ -988,7 +996,7 @@ function openingView(opening, applications, criteria, events, batches, screening
     return [id, round.name, roundWorkView(opening, round, state, base)];
   });
   const tabs = tabWorkspace(opening.id, [
-    ["overview", "Overview", [next, stats, overview]],
+    ["overview", "Overview", [approvalsCard(inbox, opening) || next, stats, overview]],
     ["brief", "Role brief", [criteriaView(opening, criteria, base)]],
     ["plan", "Hiring plan", planView(opening, plan, base)],
     ["intake", "Resume upload", [columnLayout([batchSection(opening, batches, base, recruiter)], [section("After uploading",
@@ -1038,7 +1046,7 @@ function candidateView(application, opening, review, screening, email, base, app
   const tasks = section("Tasks and exceptions", list(application.tasks.map((task) =>
     taskRow(task, base, recruiter &&
       (opening.state === "active" || (opening.state === "draft" && task.kind === "parse_resume")))), "No task history yet."));
-  const duplicate = duplicateReview(application, opening, applicationBase, review.duplicates);
+  const duplicate = duplicateReview(application, opening, applicationBase, review.duplicates, review.matched_by);
   const profile = resumeProfileReview(application, opening, applicationBase, review);
   const pending = application.tasks.some(task => task.kind === "screen_candidate" && ["queued", "running"].includes(task.status));
   let screenAction;
@@ -1053,7 +1061,7 @@ function candidateView(application, opening, review, screening, email, base, app
       } })));
     screenAction.className = "composer";
   }
-  const screeningPanel = screening.result || application.tasks.some(task => task.kind === "screen_candidate") ?
+  const screeningPanel = screening.result || application.tasks.some(task => SCREENING_KINDS.includes(task.kind)) ?
     screeningReviewPanel(screening, application, opening, applicationBase) : section("Screening recommendation",
       node("p", "Screening becomes available after resume verification and approval of the role criteria.", { class: "muted" }));
   const emailPanel = email.can_draft || email.messages.length || email.replies.length ?
@@ -1088,7 +1096,7 @@ function candidateView(application, opening, review, screening, email, base, app
   if (application.stage === "communication_complete") defaultTab = "communication";
   const tabs = tabWorkspace(application.id, [
     ["profile", "Resume & profile", profileTab],
-    ["screening", "Screening", [screenAction, screeningPanel]],
+    ["screening", "Screening", [failedScreening(application, base, recruiter && opening.state === "active"), screenAction, screeningPanel]],
     ["communication", "Communication", [emailPanel]],
     ...(finalReview ? [["final", "Final review", finalReviewPanel(opening, application, applicationBase, finalReview)]] : []),
     ["activity", "Activity", [columnLayout([decisions], [tasks])]],
@@ -1107,7 +1115,8 @@ async function render() {
   signedIn();
   try {
     const [openingId, applicationId, conversationCandidateId] = location.hash.slice(1).split("/");
-    const openings = await api("/openings");
+    // The inbox is an extra: if it cannot be read, the rest of the workspace still opens.
+    const [openings, inbox] = await Promise.all([api("/openings"), api("/approvals").catch(() => null)]);
     let content;
     let currentOpening;
     let currentApplication;
@@ -1122,6 +1131,8 @@ async function render() {
       ]);
       content = hiringDashboard(openingDetails, screeningGroups, assessmentStates);
       working = openingDetails.some(opening => hasAIWork(opening.tasks));
+    } else if (openingId === "approvals") {
+      content = approvalsView(inbox || await api("/approvals"), openings.find(opening => opening.id === applicationId));
     } else if (openingId === "interviews") {
       if (applicationId && conversationCandidateId) {
         content = briefingView(applicationId, conversationCandidateId, await api("/interviews/" + encodeURIComponent(applicationId) + "/applications/" + encodeURIComponent(conversationCandidateId) + "/briefing"));
@@ -1185,13 +1196,13 @@ async function render() {
             batches.push(...older.filter(item => item.status === "fulfilled").map(item => item.value));
           }
         }
-        content = openingView(opening, applications, criteria, events, batches, screening, unmatched, operations, plan, voice, work, base, closure);
+        content = openingView(opening, applications, criteria, events, batches, screening, unmatched, operations, plan, voice, work, base, closure, inbox);
         working = hasAIWork(opening.tasks) || criteria.some(version => ["queued", "running"].includes(version.generation_state)) ||
           voice.some(({ comparison }) => comparison.processing_enabled && comparison.candidates.some(candidate => candidate.answers.some(answer => ["queued", "running"].includes(answer.status))));
       }
     }
     if (sequence === view) {
-      renderNavigation(openings, openingId, applicationId);
+      renderNavigation(openings, openingId, applicationId, inbox);
       setBreadcrumb(currentOpening, currentApplication, openingId);
       page.replaceChildren(...content);
       pageEdited = false;

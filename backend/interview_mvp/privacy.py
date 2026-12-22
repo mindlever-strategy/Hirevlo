@@ -66,12 +66,15 @@ def _redact_audit(connection, opening_id, application_ids, related_ids):
     connection.executemany(statement, redact if connection.dialect == "sqlite" else [(row[3],) for row in redact])
 
 
-def erase_candidate(database, application_id, actor, *, provider=None):
+def erase_candidate(database, application_id, actor, *, provider=None, record=True):
     """Erase an application and confirmed linked duplicates in one maintenance transaction.
 
     Active and uncertain provider calls must settle before erasure. Only the selected
     application and its explicitly linked records are erased. The operator records
     approval by invoking this command; candidate content is excluded from its audit.
+
+    The erasure is also logged outside the database (application ids and time only; see backup.py), so a
+    restore from an earlier backup erases the candidate again. ``record=False`` is for that re-erasure.
     """
     with database.connect(write=True) as connection:
         connection.secure_delete()
@@ -165,6 +168,8 @@ def erase_candidate(database, application_id, actor, *, provider=None):
         connection.execute(f"DELETE FROM email_versions WHERE message_id IN (SELECT id FROM email_messages WHERE application_id IN ({marks}))", ids)
         connection.execute(f"DELETE FROM email_messages WHERE application_id IN ({marks})", ids)
         connection.execute(f"DELETE FROM communications WHERE decision_id IN (SELECT id FROM decisions WHERE application_id IN ({marks}))", ids)
+        matched = [row["application_id"] for row in connection.execute(
+            f"SELECT DISTINCT application_id FROM resume_duplicates WHERE match_application_id IN ({marks})", ids)]
         connection.execute(f"DELETE FROM resume_duplicates WHERE application_id IN ({marks}) OR match_application_id IN ({marks})", (*ids, *ids))
         connection.execute(f"DELETE FROM model_calls WHERE operation_id IN (SELECT operation_id FROM tasks WHERE application_id IN ({marks}))", ids)
         connection.execute(f"""DELETE FROM model_calls WHERE operation_id IN (SELECT a.operation_id FROM assessment_analysis a
@@ -180,9 +185,27 @@ def erase_candidate(database, application_id, actor, *, provider=None):
             + blobs.keys_where(connection, blobs.IDENTITY_IMAGES, f"t.session_id IN ({sessions})", ids)
             + blobs.keys_where(connection, blobs.UPLOADS, f"t.application_id IN ({marks})", ids))
         blobs.delete_keys(connection, object_keys)
+        # Screening-agent checkpoints live in their own store and hold candidate text from tool results. Purge them
+        # inside this transaction: if the purge fails, the erasure rolls back and can simply be run again.
+        # A resume check also reads the record a candidate was matched with, so those runs are included.
+        agent_tasks = [row["id"] for row in connection.execute(
+            f"""SELECT id FROM tasks WHERE kind IN ('agent_run', 'agent_task')
+                AND application_id IN ({', '.join('?' for _ in (*ids, *matched))})""", (*ids, *matched))]
+        if agent_tasks:
+            from .agents.runtime import purge_threads
+
+            purge_threads(database, agent_tasks)
+        from .agents.proposals import erase_proposals
+
+        erase_proposals(connection, application_ids)
         for table in ("decisions", "screening_results", "resume_profile_versions", "resume_batch_files", "documents", "tasks"):
             connection.execute(f"DELETE FROM {table} WHERE application_id IN ({marks})", ids)
         connection.execute(f"DELETE FROM applications WHERE id IN ({marks})", ids)
         audit(connection, opening_id, actor, "candidate.erased", REDACTED_REASON, None,
               {"applications_erased": len(application_ids)})
+        if record:
+            # Inside the transaction: if the log cannot be written, the erasure rolls back and can simply be run again.
+            from .backup import record_erasure
+
+            record_erasure(database, application_ids)
         return {"applications_erased": len(application_ids), "provider_replies_erased": len(reply_references)}

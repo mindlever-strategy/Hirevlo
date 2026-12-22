@@ -4,10 +4,10 @@ import hmac
 import json
 import secrets
 import time
-from types import SimpleNamespace
 
-from .database import WorkflowError, audit, encode, identifier, timestamp
-from .identity import BROWSER_SECONDS, CODE_ATTEMPTS, CODE_SECONDS, SENDS_PER_HOUR, mask_email, template_approved
+from .database import WorkflowError, audit, encode, timestamp
+from .identity import (BROWSER_SECONDS, CODE_ATTEMPTS, CODE_SECONDS, FAILED_SENDS_PER_HOUR, SEND_FAILED, SEND_FAILURES_EXHAUSTED,
+                       SEND_UNCERTAIN, SENDS_PER_HOUR, deliver_code, mask_email, recent_send_failures, template_approved)
 from .operations import dispatch_paused
 from .security import token_digest
 
@@ -46,6 +46,13 @@ class LinkVerification:
         self.mail = mail
 
     def send(self, purpose, access, token):
+        """Email a fresh code for this link. Same three steps as AudioAssessments.send_code:
+
+        request (reserved in send_times, audited identity.link_code_requested), then the synchronous provider call outside
+        any transaction, then the outcome: accepted activates the code (identity.link_code_sent); failed releases the
+        reservation and leaves the previous code and verified browser alone (identity.link_code_send_failed, capped by
+        FAILED_SENDS_PER_HOUR); uncertain activates the code and keeps the send counted (identity.link_code_send_uncertain).
+        """
         now = time.time()
         code = f"{secrets.randbelow(10 ** 6):06d}"
         with self.database.connect(write=True) as connection:
@@ -56,35 +63,60 @@ class LinkVerification:
                 raise WorkflowError(409, "Verification is unavailable. Contact the recruiting team.")
             if self.mail is None or (dispatch_paused(connection) and not getattr(self.mail, "local", False)):
                 raise WorkflowError(503, "Verification email is unavailable. Try again later.")
+            # Create this link's row first (no code yet) so the locked read below serialises concurrent requests.
+            connection.execute("""INSERT INTO candidate_link_codes (purpose, session_id, application_id, link_digest)
+                VALUES (?, ?, ?, ?) ON CONFLICT(purpose, session_id) DO NOTHING""",
+                (purpose, session["id"], application["id"], session["token_digest"]))
             all_rows = connection.execute(
                 f"SELECT * FROM candidate_link_codes WHERE purpose = ? AND application_id = ?{connection.row_lock}",
                 (purpose, application["id"])).fetchall()
             recent = [float(value) for row in all_rows for value in json.loads(row["send_times"]) if value > now - 3600]
             if len(recent) >= SENDS_PER_HOUR:
                 raise WorkflowError(429, "Too many codes requested. Try again later.")
-            old = next((row for row in all_rows if row["session_id"] == session["id"]), None)
-            own = [value for value in json.loads(old["send_times"]) if value > now - 3600] if old else []
-            connection.execute("""INSERT INTO candidate_link_codes (purpose, session_id, application_id, link_digest,
-                 code_digest, code_expires, attempts, send_times) VALUES (?, ?, ?, ?, ?, ?, 0, ?)
-                 ON CONFLICT(purpose, session_id) DO UPDATE SET link_digest=excluded.link_digest,
-                 code_digest=excluded.code_digest, code_expires=excluded.code_expires, attempts=0, send_times=excluded.send_times,
-                 browser_digest=NULL, browser_expires=NULL, verified_at=NULL""",
-                 (purpose, session["id"], application["id"], session["token_digest"], token_digest(code),
-                  now + CODE_SECONDS, encode(own + [now])))
+            if recent_send_failures(connection, opening["id"], application["id"], "identity.link_code_send_failed", now) >= FAILED_SENDS_PER_HOUR:
+                raise WorkflowError(429, SEND_FAILURES_EXHAUSTED)
+            own = next(row for row in all_rows if row["session_id"] == session["id"])
+            own = [value for value in json.loads(own["send_times"]) if value > now - 3600]
+            connection.execute("UPDATE candidate_link_codes SET send_times = ? WHERE purpose = ? AND session_id = ?",
+                               (encode(own + [now]), purpose, session["id"]))
             audit(connection, opening["id"], "system:identity", "identity.link_code_requested", "Approved verification template",
                   None, {"purpose": purpose, "session_id": session["id"]}, application_id=application["id"])
             recipient, opening_id, application_id = application["email"], opening["id"], application["id"]
+            session_id, link_digest = session["id"], session["token_digest"]
             message = {"recipient": recipient, "subject": "Your recruiting verification code",
                        "body": f"Your verification code is {code}. It expires in 10 minutes. Enter it on the recruiting page.",
                        "thread_token": secrets.token_hex(8)}
-        try:
-            self.mail.send(SimpleNamespace(payload=message, operation_id="code:" + identifier(), kind="verification_email"))
-        except Exception as error:
-            raise WorkflowError(502, "We couldn't confirm delivery of your code. Try again later.") from error
+        outcome, reference = deliver_code(self.mail, message)
         with self.database.connect(write=True) as connection:
-            if connection.execute("SELECT 1 FROM applications WHERE id = ?", (application_id,)).fetchone():
-                audit(connection, opening_id, "system:identity", "identity.link_code_sent", "Provider accepted verification email",
-                      None, {"purpose": purpose, "session_id": session["id"]}, application_id=application_id)
+            row = connection.execute(
+                f"SELECT * FROM candidate_link_codes WHERE purpose = ? AND session_id = ?{connection.row_lock}",
+                (purpose, session_id)).fetchone()
+            present = row is not None and connection.execute("SELECT 1 FROM applications WHERE id = ?", (application_id,)).fetchone()
+            details = {"purpose": purpose, "session_id": session_id}
+            if present and outcome == "failed":
+                times = json.loads(row["send_times"])
+                if now in times:
+                    times.remove(now)
+                connection.execute("UPDATE candidate_link_codes SET send_times = ? WHERE purpose = ? AND session_id = ?",
+                                   (encode(times), purpose, session_id))
+                audit(connection, opening_id, "system:identity", "identity.link_code_send_failed", "Provider refused verification email",
+                      None, details, application_id=application_id)
+            elif present:
+                # A newer request that already settled keeps its code: only the latest request's code is ever active.
+                connection.execute("""UPDATE candidate_link_codes SET link_digest = ?, code_digest = ?, code_expires = ?, attempts = 0,
+                    browser_digest = NULL, browser_expires = NULL, verified_at = NULL
+                    WHERE purpose = ? AND session_id = ? AND (code_expires IS NULL OR code_expires <= ?)""",
+                    (link_digest, token_digest(code), now + CODE_SECONDS, purpose, session_id, now + CODE_SECONDS))
+                if outcome == "accepted":
+                    audit(connection, opening_id, "system:identity", "identity.link_code_sent", "Provider accepted verification email",
+                          None, details | {"provider_reference": reference}, application_id=application_id)
+                else:
+                    audit(connection, opening_id, "system:identity", "identity.link_code_send_uncertain",
+                          "Provider did not confirm verification email; it may still arrive", None, details, application_id=application_id)
+        if outcome == "failed":
+            raise WorkflowError(502, SEND_FAILED)
+        if outcome == "uncertain":
+            raise WorkflowError(504, SEND_UNCERTAIN)
         return {"sent": True, "email_hint": mask_email(recipient), "expires_in": CODE_SECONDS}
 
     def verify(self, purpose, access, token, code):

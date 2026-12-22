@@ -7,6 +7,7 @@ import os
 import time
 
 from .database import DATABASE_ERRORS, identifier, timestamp
+from .metricai_export import SKIPPED, reporting_enabled
 
 
 _context = ContextVar("model_call_context", default=None)
@@ -48,9 +49,10 @@ def record_model_call(database, opening_id, operation_id, stage, model_id, outco
         with database.connect(write=True) as connection:
             connection.execute(
                 """INSERT INTO model_calls (id, opening_id, operation_id, stage, model_id, outcome, latency_ms,
-                   input_tokens, output_tokens, estimated_usd, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   input_tokens, output_tokens, estimated_usd, recorded_at, exported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (identifier(), opening_id, operation_id, stage, model_id, outcome, latency_ms, input_tokens,
-                 output_tokens, estimated_cost(model_id, input_tokens, output_tokens), timestamp()),
+                 output_tokens, estimated_cost(model_id, input_tokens, output_tokens), timestamp(),
+                 None if reporting_enabled() else SKIPPED),        # switching reporting on later never sends older usage
             )
     except DATABASE_ERRORS:
         # The provider result remains usable. Report the telemetry write failure without candidate data.

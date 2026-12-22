@@ -3,10 +3,12 @@ import hashlib
 import re
 from contextlib import asynccontextmanager, suppress
 import json
+import logging
 import os
 from pathlib import Path
-from typing import Annotated, Literal
-from urllib.parse import quote, unquote
+from types import SimpleNamespace
+from typing import Annotated, Any, Literal
+from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -18,10 +20,17 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
+from .deployment import deployment_from_env, staff_mfa_required
+from .scanning import configured_upload_scanner, file_problem
 from .database import Database, WorkflowError, audit
 from .assessment import AudioAssessments, AssessmentQuestion, AssessmentSettings, InvalidAssessmentLink, MAX_AUDIO_BYTES, MAX_QUESTIONS, MIN_QUESTIONS
 from .assessment_ai import configured_answer_evaluator, configured_transcriber
+from .agents.mode import agent_switches
+from .agents.openings import OpeningAgentWorker
+from .agents.orchestrator import Orchestrator
+from .agents.proposals import Approvals
 from .agents.run import agent_run_handler
+from .agents.tasks import agent_task_handler
 from .assessment_analysis import AssessmentAnalysis, AssessmentWorker
 from .candidate_email import CandidateEmail, accept_webhook
 from .candidate_access import LinkVerification
@@ -29,6 +38,8 @@ from .email_provider import MAX_WEBHOOK_BYTES, configured_email_provider, verify
 from .final_review import FinalReview
 from .interviewers import Interviewers
 from .identity import BROWSER_COOKIE, BROWSER_SECONDS, MAX_IMAGE_BYTES, IdentityReviews, expire_identity_images
+from .metricai_export import configured_reporter
+from .notices import reminder
 from .operations import opening_operations
 from .plans import MAX_ROUNDS, HiringPlans, Interviewer, RoundDraft, RoundName
 from .rounds import MAX_UPLOAD_BYTES, RoundWork
@@ -252,6 +263,7 @@ class FinalistApproval(Command):
 class Credentials(BaseModel):
     username: Text
     password: Password
+    code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=12)] | None = None
 
 
 class CandidateAccessSettings(Command):
@@ -300,23 +312,48 @@ class Reminder(Command):
     session_id: Text
 
 
+class ProposalApproval(BaseModel):
+    """A reason is needed only when the person changed what the agent prepared."""
+    model_config = ConfigDict(extra="forbid")
+    justification: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
+    changes: dict[str, Any] | None = None
+
+
+class BulkApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    proposal_ids: Annotated[list[Text], Field(min_length=1, max_length=200)]
+    justification: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
+    evidence_reviewed: bool = False
+
+
 def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
                allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1"), generate_profiles: bool = True,
-               parse_resumes: bool = True, screen_candidates: bool = True, email_provider=None,
+               parse_resumes: bool = True, screen_candidates: bool = True, run_agents: bool = True, email_provider=None,
                email_webhook_secret: str | None = None, dispatch_email: bool = True,
                assessment_transcriber=None, assessment_evaluator=None, process_assessments: bool = True,
-               background: str | None = None):
+               background: str | None = None, public_origin: str | None = None, upload_scanner=None,
+               require_staff_mfa: bool | None = None):
     """``background`` is "in_process" (this process runs the worker loops; the default) or "external" (serve requests
-    only; ``python -m interview_mvp worker`` runs the loops). INTERVIEW_BACKGROUND_WORK sets the default."""
+    only; ``python -m interview_mvp worker`` runs the loops). INTERVIEW_BACKGROUND_WORK sets the default.
+
+    ``public_origin`` (default: INTERVIEW_PUBLIC_ORIGIN) is the address in links emailed to candidates; when unset the
+    staff request's own address is used, as before. Its host is always allowed."""
+    if public_origin is None:
+        public_origin = deployment_from_env().public_origin
+    if public_origin:
+        allowed_hosts = tuple(dict.fromkeys((*allowed_hosts, urlsplit(public_origin).hostname)))
     background = (background or os.environ.get("INTERVIEW_BACKGROUND_WORK") or "in_process").strip().lower()
     if background not in {"in_process", "external"}:
         raise ValueError("background must be 'in_process' or 'external'")
     path = Path(db_path) if db_path is not None else PROJECT_ROOT / ".local" / "recruiting.db"
     database = Database(path)
-    auth = StaffAuth(database)
+    if require_staff_mfa is None:
+        require_staff_mfa = staff_mfa_required(public_origin)
+    auth = StaffAuth(database, require_mfa=require_staff_mfa)
     workflow = Workflow(database)
     intake = JobIntake(database)
-    resumes = ResumeIntake(database)
+    scanner = upload_scanner if upload_scanner is not None else configured_upload_scanner()
+    resumes = ResumeIntake(database, scanner)
     screening = ScreeningReview(database)
     candidate_email = CandidateEmail(database)
     mail = email_provider if email_provider is not None else configured_email_provider(path.parent / "outbox")
@@ -324,12 +361,17 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
     identity = IdentityReviews(database)
     analysis = AssessmentAnalysis(database)
     plans = HiringPlans(database)
-    round_work = RoundWork(database)
+    round_work = RoundWork(database, scanner)
     scheduling = Scheduling(database)
     interviewers = Interviewers(database)
     final_review = FinalReview(database)
     invitations = Invitations(database, candidate_email)
     link_codes = LinkVerification(database, mail)
+    # Approving a proposal calls the same objects as the manual screens.
+    approvals = Approvals(database, SimpleNamespace(
+        database=database, screening=screening, email=candidate_email, invitations=invitations, identity=identity, intake=resumes,
+        reminder=reminder, job_intake=intake, plans=plans, assessments=assessments, round_work=round_work, analysis=analysis,
+        scheduling=scheduling))
     transcriber = assessment_transcriber if assessment_transcriber is not None else configured_transcriber()
     answer_evaluator = assessment_evaluator if assessment_evaluator is not None else configured_answer_evaluator()
     assessment_processing = process_assessments and transcriber is not None and answer_evaluator is not None
@@ -345,6 +387,16 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
         while True:
             worked = await run_in_threadpool(worker.run_once)
             await asyncio.sleep(0 if worked else 0.5)
+
+    async def keep_running(loop, idle_seconds):
+        """For loops that only prepare or report: one bad pass is logged and the next one still runs."""
+        while True:
+            try:
+                worked = await run_in_threadpool(loop.run_once)
+            except Exception:
+                logging.getLogger(__name__).exception("%s failed; it will run again", type(loop).__name__)
+                worked = False
+            await asyncio.sleep(0.1 if worked else idle_seconds)
 
     @asynccontextmanager
     async def lifespan(_):
@@ -368,12 +420,20 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
             )
             # Its own worker: an agent run takes tens of seconds and must not hold up resume parsing or email.
             worker_tasks.append(asyncio.create_task(process_work(Worker(database, {"agent_run": agent_run_handler(database)}))))
+        if run_agents:
+            worker_tasks.append(asyncio.create_task(process_work(Worker(database, {"agent_task": agent_task_handler(database)}))))
+            worker_tasks.append(asyncio.create_task(keep_running(OpeningAgentWorker(database), 2)))
         if dispatch_email and mail is not None:
             handlers["candidate_email"] = lambda work: WorkResult(provider_reference=mail.send(work))
         if handlers:
             worker_tasks.append(asyncio.create_task(process_work(Worker(database, handlers))))
         if assessment_processing:
             worker_tasks.append(asyncio.create_task(process_work(AssessmentWorker(database, transcriber, answer_evaluator))))
+        if run_agents and any(switch != "off" for switch in agent_switches().values()):
+            worker_tasks.append(asyncio.create_task(keep_running(Orchestrator(database), 2)))
+        reporter = configured_reporter(database)
+        if reporter is not None:
+            worker_tasks.append(asyncio.create_task(keep_running(reporter, 10)))
         async def expire_images():
             while True:
                 await run_in_threadpool(expire_identity_images, database)
@@ -420,6 +480,8 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
             "default-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         )
         response.headers["Referrer-Policy"] = "no-referrer"
+        if public_origin and public_origin.startswith("https://"):
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         elif "Cache-Control" not in response.headers:
@@ -634,7 +696,7 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
             # Checked before the password so a blocked client gets no signal about whether a guess was right.
             raise too_many_attempts(wait, "Too many failed sign-in attempts.")
         try:
-            token = auth.sign_in(credentials.username, credentials.password)
+            token = auth.sign_in(credentials.username, credentials.password, credentials.code or None)
         except WorkflowError as error:
             if error.status == 401:
                 account_failures.record(account)
@@ -697,7 +759,8 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
 
     @app.post("/api/openings/{opening_id}/applications/{application_id}/status-link")
     def status_link(opening_id: str, application_id: str, body: Command, staff: Staff, request: Request):
-        return final_review.issue_status_link(staff["id"], opening_id, application_id, str(request.base_url), body.justification)
+        return final_review.issue_status_link(staff["id"], opening_id, application_id,
+                                              public_origin or str(request.base_url), body.justification)
 
     @app.get("/api/openings/{opening_id}/closure")
     def opening_closure(opening_id: str, staff: Staff):
@@ -709,7 +772,6 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
 
     @app.post("/api/openings/{opening_id}/applications/{application_id}/reminder")
     def candidate_reminder(opening_id: str, application_id: str, body: Reminder, staff: Staff):
-        from .notices import reminder
         return reminder(database, staff["id"], opening_id, application_id, body.kind, body.session_id, body.justification)
 
     @app.get("/api/interviews")
@@ -808,7 +870,8 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
 
     @app.post("/api/openings/{opening_id}/applications/{application_id}/rounds/{round_id}/invitation", status_code=201)
     def round_invitation(opening_id: str, application_id: str, round_id: str, body: Command, staff: Staff, request: Request):
-        return invitations.draft(staff["id"], opening_id, application_id, round_id, str(request.base_url), body.justification)
+        return invitations.draft(staff["id"], opening_id, application_id, round_id,
+                                 public_origin or str(request.base_url), body.justification)
 
     @app.post("/api/openings/{opening_id}/plan/weights")
     def plan_weights(opening_id: str, body: PlanWeights, staff: Staff):
@@ -916,6 +979,25 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
     def staff_answer_audio(opening_id: str, session_id: str, question_index: int, staff: Staff):
         audio, mime_type = assessments.staff_audio(staff["id"], opening_id, session_id, question_index)
         return Response(audio, media_type=mime_type)
+
+    @app.get("/api/approvals")
+    def approval_inbox(staff: Staff, opening: str | None = None):
+        items = approvals.inbox(staff["id"], opening)
+        return {"enabled": bool(items) or "propose" in agent_switches().values(), "items": items}
+
+    @app.post("/api/approvals/bulk")
+    def approve_proposals(body: BulkApproval, staff: Staff, request: Request):
+        return {"results": approvals.approve_many(staff["id"], body.proposal_ids, reason=body.justification,
+                                                  evidence_reviewed=body.evidence_reviewed, base_url=public_origin or str(request.base_url))}
+
+    @app.post("/api/approvals/{proposal_id}/approve")
+    def approve_proposal(proposal_id: str, body: ProposalApproval, staff: Staff, request: Request):
+        return approvals.approve(staff["id"], proposal_id, changes=body.changes, reason=body.justification,
+                                 base_url=public_origin or str(request.base_url))
+
+    @app.post("/api/approvals/{proposal_id}/reject")
+    def reject_proposal(proposal_id: str, body: Command, staff: Staff):
+        return approvals.reject(staff["id"], proposal_id, body.justification)
 
     @app.get("/api/openings/{opening_id}/operations")
     def operations(opening_id: str, staff: Staff):
@@ -1096,7 +1178,7 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
         if not contents:
             raise WorkflowError(400, "A document is required")
         safe_filename = filename_only(filename)
-        error = validate_upload(safe_filename, contents)
+        error = validate_upload(safe_filename, contents) or await run_in_threadpool(file_problem, scanner, contents)
         if error:
             raise WorkflowError(422, error)
         return await run_in_threadpool(workflow.attach_resume, staff["id"], opening_id, application_id,

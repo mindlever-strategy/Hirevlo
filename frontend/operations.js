@@ -42,6 +42,31 @@ function operationsPanel(operations) {
       "Cost unavailable · no configured rates or usage", { class: "muted" }));
     return row;
   }), "No model provider calls recorded.")));
+  if (operations.agent_work.length) {
+    grid.append(section("What the agents prepared", list(operations.agent_work.map(agent => {
+      const row = node("div");
+      const counts = [["approved as prepared", agent.unchanged], ["completed by a person", agent.filled_in], ["approved with changes", agent.edited], ["written to read", agent.for_reading], ["discarded", agent.discarded], ["done by hand instead", agent.done_by_hand],
+        ["out of date", agent.out_of_date], ["not applied", agent.not_applied], ["waiting", agent.waiting], ["prepared in shadow", agent.shadow]].filter(([, count]) => count);
+      row.append(node("strong", pretty(agent.agent)), node("p", counts.map(([label, count]) => count + " " + label).join(" · ") || "Nothing prepared yet"));
+      if (agent.calls) row.append(node("p", agent.calls + " model calls · " + agent.seconds + " s · $" + agent.usd.toFixed(4) +
+        (agent.unpriced_calls ? " (" + agent.unpriced_calls + " calls without a price)" : ""), { class: "muted" }));
+      return row;
+    }), "")));
+  }
+  const shadow = operations.agent_shadow;
+  if (shadow) {
+    const percent = value => value == null ? "not enough data" : Math.round(value * 100) + "%";
+    const rows = shadow.per_criterion.map(item =>
+      node("span", item.criterion + " · " + percent(item.agreement) + " agree (" + item.agree + "/" + item.total + ")"));
+    grid.append(section("Screening agent · " + pretty(shadow.mode), list(rows, "No compared runs yet."),
+      node("p", shadow.compared + " compared of " + shadow.runs + " runs · " + shadow.halted + " sent to review · " +
+        shadow.failed + " failed"),
+      node("p", "Recommendation agreement · " + percent(shadow.recommendation_agreement)),
+      node("p", "Per run · " + shadow.seconds_per_run + " s · $" + shadow.usd_per_run.toFixed(4) +
+        (shadow.usd_unknown_runs ? " (some runs unpriced)" : ""), { class: "muted" }),
+      node("p", shadow.mode === "shadow" ? "Shadow results are not shown to recruiters and do not change decisions." :
+        "The agent's findings are binding.", { class: "muted" })));
+  }
   panel.append(grid);
   return panel;
 }

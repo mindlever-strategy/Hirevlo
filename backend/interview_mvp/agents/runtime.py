@@ -88,12 +88,13 @@ class NullHooks:
 class TaskHooks:
     """Hooks for a run inside a claimed `agent_run` task: keeps the lease alive and writes `agent_steps` and `model_calls`."""
 
-    def __init__(self, database, work, model_id, *, clock=time.time, lease_seconds=LEASE_SECONDS):
+    def __init__(self, database, work, model_id, *, clock=time.time, lease_seconds=LEASE_SECONDS, stage="agent_run"):
         self.database = database
         self.work = work
         self.model_id = model_id
         self.clock = clock
         self.lease_seconds = lease_seconds
+        self.stage = stage
 
     def heartbeat(self):
         with self.database.connect(write=True) as connection:
@@ -118,7 +119,7 @@ class TaskHooks:
             )
 
     def model_call(self, outcome, milliseconds, input_tokens, output_tokens):
-        record_model_call(self.database, self.work.opening_id, self.work.operation_id, "agent_run", self.model_id,
+        record_model_call(self.database, self.work.opening_id, self.work.operation_id, self.stage, self.model_id,
                           outcome, int(milliseconds), input_tokens, output_tokens)
 
 
@@ -186,7 +187,7 @@ def checkpointer_scope(database=None, environ=os.environ):
 
 def purge_threads(database, task_ids, environ=os.environ):
     """Delete the checkpoints of finished or erased runs. They hold candidate text from tool results, so
-    erasure must call this for the application's `agent_run` task ids."""
+    erasure must call this for the application's `agent_run` and `agent_task` ids."""
     with checkpointer_scope(database, environ) as saver:
         for task_id in task_ids:
             saver.delete_thread(task_id)

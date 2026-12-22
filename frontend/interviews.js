@@ -85,6 +85,8 @@ function briefingView(roundId, applicationId, brief) {
     profile.append(node("h3", pretty(key)), node("p", typeof value === "string" ? value : JSON.stringify(value, null, 1), { class: "round-brief" }));
   }
   if (profile.children.length === 1) profile.append(node("p", "No verified resume details are available.", { class: "muted" }));
+  const prepared = brief.brief ? [section("Prepared for this interview",
+    node("p", "Written by an agent from the records below. Check anything you rely on.", { class: "muted" }), ...briefSections(brief.brief))] : [];
   const earlier = section("Earlier evidence");
   if (!brief.earlier_evidence.length) earlier.append(node("p", "No earlier recorded answers.", { class: "empty-state" }));
   for (const item of brief.earlier_evidence) {
@@ -121,5 +123,5 @@ function briefingView(roundId, applicationId, brief) {
     const scorecard = areas ? Object.fromEntries(areas.map((area, index) => [area, Number(body["score-" + index])])) : {};
     return api(path + "/feedback", { method: "POST", body: { notes: body.notes, scorecard, expected_revision: own?.revision ?? 0 } });
   }));
-  return [back, heading, columnLayout([profile, earlier], [feedback, ...side])];
+  return [back, heading, columnLayout([...prepared, profile, earlier], [feedback, ...side])];
 }

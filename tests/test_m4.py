@@ -5,8 +5,8 @@ import pytest
 from interview_mvp.profile_schema import ScreeningPolicy
 from interview_mvp.screening import run_screening
 from interview_mvp.screening_model import model_evaluator
-from interview_mvp.screening_rules import (Criterion, Evaluation, FindingSet, ScreeningEvidence, local_evaluate,
-                                          scored_result)
+from interview_mvp.screening_rules import (Criterion, Evaluation, FindingSet, ScreeningEvidence, ScreeningFailure,
+                                          local_evaluate, scored_result)
 from interview_mvp.worker import Worker, WorkResult
 from test_m1 import REQUEST, REASON, VALID_PROFILE, environment
 from test_m2 import approve, create_draft, opening_fixture, screen
@@ -186,6 +186,26 @@ def test_ac_4_2_model_errors_leave_recoverable_review_item(environment, failure,
         result = review(recruiter, url)["result"]
         assert result["task_id"] == task["id"]
         assert result["recommendation"] == "shortlist"
+
+
+def test_asking_again_after_a_failed_screening_runs_it_again(environment):
+    def broken(criteria, evidence):
+        raise ScreeningFailure("The screening model returned malformed findings.")
+
+    with environment.client("recruiter") as recruiter, environment.client("manager") as manager:
+        opening, base = opening_with_policy(environment, recruiter, manager)
+        application, url = verified_application(environment, recruiter, base, "Ria Patel", "Python, Kubernetes")
+        request = REASON | {"criteria_id": opening["active_criteria_id"], "version": application["version"]}
+        first = recruiter.post(url + "/screening", headers=REQUEST, json=request).json()
+        runner = worker(environment, broken)
+        while runner.run_once():
+            pass
+        assert recruiter.get(url).json()["stage"] == "ready_to_screen"
+        again = recruiter.post(url + "/screening", headers=REQUEST, json=request)
+        assert again.status_code == 202 and (again.json()["id"], again.json()["status"]) == (first["id"], "queued")
+        assert recruiter.post(url + "/screening", headers=REQUEST, json=request).json()["status"] == "queued"      # a double click adds nothing
+        assert worker(environment).run_once()
+        assert recruiter.get(url).json()["stage"] == "screening_review"
 
 
 def test_ac_4_3_recruiter_actions_roles_stale_and_no_notifications(environment):

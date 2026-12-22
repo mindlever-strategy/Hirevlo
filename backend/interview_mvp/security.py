@@ -6,7 +6,8 @@ import secrets
 import threading
 import time
 
-from .database import INTEGRITY_ERRORS, Database, WorkflowError, identifier
+from .database import INTEGRITY_ERRORS, Database, WorkflowError, identifier, timestamp
+from .mfa import matching_step
 
 
 SESSION_SECONDS = 8 * 60 * 60
@@ -134,9 +135,16 @@ def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+SIGN_IN_FAILED = "The username, password or authenticator code is incorrect."
+MFA_SETUP_REQUIRED = "This account needs an authenticator app before it can sign in here. Ask your administrator to set it up."
+
+
 class StaffAuth:
-    def __init__(self, database: Database):
+    """Staff accounts. ``require_mfa`` refuses sign-in to accounts without an authenticator (hosted deployments)."""
+
+    def __init__(self, database: Database, *, require_mfa: bool = False):
         self.database = database
+        self.require_mfa = require_mfa
 
     def create_account(self, username: str, password: str) -> str:
         username = username.strip()
@@ -146,12 +154,13 @@ class StaffAuth:
         digest = password_digest(password, secrets.token_bytes(16))
         try:
             with self.database.connect(write=True) as connection:
-                connection.execute("INSERT INTO staff VALUES (?, ?, ?)", (staff_id, username, digest))
+                connection.execute("INSERT INTO staff (id, username, password_digest) VALUES (?, ?, ?)",
+                                   (staff_id, username, digest))
         except INTEGRITY_ERRORS as error:
             raise WorkflowError(409, "That username is already in use") from error
         return staff_id
 
-    def sign_in(self, username: str, password: str) -> str:
+    def sign_in(self, username: str, password: str, code: str | None = None) -> str:
         with self.database.connect() as connection:
             staff = connection.execute(
                 "SELECT * FROM staff WHERE username = ?", (username.strip(),),
@@ -164,11 +173,27 @@ class StaffAuth:
             candidate = password_digest(password, bytes.fromhex(salt))
         finally:
             HASH_SLOTS.release()
-        if not hmac.compare_digest(candidate, digest) or staff is None:
-            raise WorkflowError(401, "Invalid username or password")
+        # One message for every failure: a guess never learns whether the password alone was right.
+        if not hmac.compare_digest(candidate, digest) or staff is None or staff["disabled_at"]:
+            raise WorkflowError(401, SIGN_IN_FAILED)
+        step = None
+        if staff["totp_secret"]:
+            step = matching_step(staff["totp_secret"], code or "", after=staff["totp_last_step"])
+            if step is None:
+                raise WorkflowError(401, SIGN_IN_FAILED)
+        elif self.require_mfa:
+            raise WorkflowError(403, MFA_SETUP_REQUIRED)
         token = secrets.token_urlsafe(32)
         now = time.time()
         with self.database.connect(write=True) as connection:
+            if step is not None:
+                # Consume the code's time step; a second sign-in with the same code (replay, or a race) loses here.
+                used = connection.execute(
+                    "UPDATE staff SET totp_last_step = ? WHERE id = ? AND (totp_last_step IS NULL OR totp_last_step < ?)",
+                    (step, staff["id"], step),
+                )
+                if used.rowcount != 1:
+                    raise WorkflowError(401, SIGN_IN_FAILED)
             connection.execute("DELETE FROM staff_sessions WHERE expires_at <= ?", (now,))
             connection.execute(
                 "INSERT INTO staff_sessions VALUES (?, ?, ?)",
@@ -182,12 +207,50 @@ class StaffAuth:
                 row = connection.execute(
                     """SELECT staff.id, staff.username FROM staff_sessions
                        JOIN staff ON staff.id = staff_sessions.staff_id
-                       WHERE token_digest = ? AND expires_at > ?""",
+                       WHERE token_digest = ? AND expires_at > ? AND staff.disabled_at IS NULL""",
                     (token_digest(token), time.time()),
                 ).fetchone()
             if row is not None:
                 return dict(row)
         raise WorkflowError(401, "Sign in is required")
+
+    # Account administration (CLI). Each change that weakens or removes access also ends the account's sessions.
+
+    def _staff(self, connection, username):
+        staff = connection.execute("SELECT * FROM staff WHERE username = ?", (username.strip(),)).fetchone()
+        if staff is None:
+            raise WorkflowError(404, "No staff account has that username")
+        return staff
+
+    def enroll_mfa(self, username: str, secret: str, code: str):
+        """Turn on the authenticator once the user proves their app shows the same codes."""
+        step = matching_step(secret, code)
+        if step is None:
+            raise WorkflowError(422, "That code doesn't match. Check the phone's clock and try the next code.")
+        with self.database.connect(write=True) as connection:
+            staff = self._staff(connection, username)
+            connection.execute("UPDATE staff SET totp_secret = ?, totp_last_step = ? WHERE id = ?",
+                               (secret, step, staff["id"]))
+            connection.execute("DELETE FROM staff_sessions WHERE staff_id = ?", (staff["id"],))
+
+    def reset_mfa(self, username: str):
+        with self.database.connect(write=True) as connection:
+            staff = self._staff(connection, username)
+            connection.execute("UPDATE staff SET totp_secret = NULL, totp_last_step = NULL WHERE id = ?", (staff["id"],))
+            connection.execute("DELETE FROM staff_sessions WHERE staff_id = ?", (staff["id"],))
+
+    def set_disabled(self, username: str, disabled: bool):
+        with self.database.connect(write=True) as connection:
+            staff = self._staff(connection, username)
+            connection.execute("UPDATE staff SET disabled_at = ? WHERE id = ?",
+                               (timestamp() if disabled else None, staff["id"]))
+            if disabled:
+                connection.execute("DELETE FROM staff_sessions WHERE staff_id = ?", (staff["id"],))
+
+    def revoke_sessions(self, username: str) -> int:
+        with self.database.connect(write=True) as connection:
+            staff = self._staff(connection, username)
+            return connection.execute("DELETE FROM staff_sessions WHERE staff_id = ?", (staff["id"],)).rowcount
 
     def sign_out(self, token: str | None):
         if token:

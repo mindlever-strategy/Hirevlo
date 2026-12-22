@@ -6,10 +6,13 @@ Every signal here flags a candidate for a person to look at. Nothing rejects a c
 from datetime import datetime, timedelta, timezone
 import hmac
 import json
+import logging
 import time
+from types import SimpleNamespace
 
 from . import blobs
 from .database import WorkflowError, audit, identifier, one, timestamp
+from .email_provider import EmailRateLimited, EmailRejected
 from .security import token_digest
 from .workflow import application_for, check_opening_state, opening_for
 
@@ -18,6 +21,9 @@ MODES = ("link", "email_code", "photo")
 CODE_SECONDS = 10 * 60
 CODE_ATTEMPTS = 5
 SENDS_PER_HOUR = 3
+# A send the provider refused (rejected or rate limited) delivered nothing, so it doesn't use up one of the three sends
+# above. It is still a provider call: a candidate whose address the provider keeps refusing gets this many tries an hour.
+FAILED_SENDS_PER_HOUR = 3
 BROWSER_SECONDS = 4 * 60 * 60
 BROWSER_COOKIE = "candidate_session"
 MAX_IMAGE_BYTES = 500 * 1024
@@ -33,6 +39,39 @@ Your verification code is {code}. It expires in 10 minutes.
 Enter it on the assessment page to continue. If you didn't open your assessment link just now, you can ignore this email: nobody can start your assessment without this code.
 
 Recruiting team"""
+
+
+LOGGER = logging.getLogger(__name__)
+
+SEND_FAILED = "We couldn't send your code just now. That attempt doesn't count toward your code limit. Try again in a minute."
+SEND_UNCERTAIN = ("We couldn't confirm that your code was sent. It may still arrive: check your inbox and spam folder "
+                  "for a few minutes before asking for another.")
+SEND_FAILURES_EXHAUSTED = "We couldn't send a code several times in the last hour. Try again later or contact the recruiting team."
+
+
+def deliver_code(mail, message):
+    """Hand one code email to the provider. The provider call is synchronous: it returns only once the provider answers.
+
+    Returns ("accepted", provider reference), ("failed", None) when the provider refused before accepting (nothing was
+    sent), or ("uncertain", None) for anything else: a timeout, a 5xx or a reply without a message id may still mean
+    the email went out, so it is never treated as a plain failure.
+    """
+    try:
+        reference = mail.send(SimpleNamespace(payload=message, operation_id="code:" + identifier(), kind="verification_email"))
+    except (EmailRejected, EmailRateLimited) as error:
+        LOGGER.warning("Verification email refused by the provider: %s", type(error).__name__)
+        return "failed", None
+    except Exception as error:  # noqa: BLE001 - every other outcome is unknown, never "not sent"
+        LOGGER.warning("Verification email outcome unknown: %s", type(error).__name__)
+        return "uncertain", None
+    return "accepted", reference if isinstance(reference, str) and len(reference) <= 200 else None
+
+
+def recent_send_failures(connection, opening_id, application_id, action, now):
+    """Refused sends for this candidate in the last hour, counted from the append-only audit trail."""
+    since = datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(timespec="milliseconds")
+    return connection.execute("""SELECT COUNT(*) FROM audit_events WHERE opening_id = ? AND application_id = ?
+                                 AND action = ? AND occurred_at > ?""", (opening_id, application_id, action, since)).fetchone()[0]
 
 
 def session_mode(session, version):

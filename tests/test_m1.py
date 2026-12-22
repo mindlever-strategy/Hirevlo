@@ -52,7 +52,7 @@ def environment(tmp_path):
     db.migrate()
     auth = StaffAuth(db)
     ids = {name: auth.create_account(name, PASSWORD) for name in ("recruiter", "manager", "outsider")}
-    app = create_app(path, allowed_hosts=("testserver",), generate_profiles=False, parse_resumes=False,
+    app = create_app(path, allowed_hosts=("testserver",), generate_profiles=False, parse_resumes=False, run_agents=False,
                      screen_candidates=False)
     return Environment(path, app, db, Workflow(db), ids)
 

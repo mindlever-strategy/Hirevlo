@@ -5,15 +5,15 @@ import hmac
 import json
 import secrets
 import time
-from types import SimpleNamespace
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from . import blobs
 from .database import WorkflowError, audit, encode, identifier, one, timestamp
-from .identity import (CODE_ATTEMPTS, CODE_BODY, CODE_SECONDS, CODE_SUBJECT, BROWSER_SECONDS, SENDS_PER_HOUR, STILLS_PER_QUESTION,
-                       browser_verified, mask_email, photo_ready, require_browser, require_identity_photos, session_mode,
+from .identity import (CODE_ATTEMPTS, CODE_BODY, CODE_SECONDS, CODE_SUBJECT, BROWSER_SECONDS, FAILED_SENDS_PER_HOUR, SEND_FAILED,
+                       SEND_FAILURES_EXHAUSTED, SEND_UNCERTAIN, SENDS_PER_HOUR, STILLS_PER_QUESTION, browser_verified, deliver_code,
+                       mask_email, photo_ready, recent_send_failures, require_browser, require_identity_photos, session_mode,
                        template_approved, valid_jpeg, verification)
 from .operations import dispatch_paused
 from .media import decoded_duration_ms
@@ -359,7 +359,26 @@ class AudioAssessments:
             return _public_session(connection, session, version, candidate=True) | {
                 "role_title": opening["title"], "candidate_name": application["name"], "verification_required": False} | status_for(connection, opening, application)
 
+    @staticmethod
+    def _locked_verification(connection, session_id):
+        return connection.execute(f"SELECT * FROM candidate_verifications WHERE session_id = ?{connection.row_lock}",
+                                  (session_id,)).fetchone()
+
     def send_code(self, token):
+        """Email a fresh code. The record follows what the provider actually did.
+
+        1. Request (one transaction): checks and limits, then the send is reserved in send_times and audited as
+           identity.code_requested. The reservation counts toward the hourly limit, so parallel clicks can't exceed it.
+        2. Provider call, outside any transaction (synchronous: the provider answers or the call fails or times out).
+        3. Outcome (second transaction):
+           - accepted: the new code becomes the active one; audited as identity.code_sent with the provider reference.
+           - failed (provider refused): nothing was sent. The reservation is released, so it doesn't use up a send, and
+             the previous code, if any, stays as it was. Audited as identity.code_send_failed; FAILED_SENDS_PER_HOUR
+             caps these so a refused address can't drive unbounded provider calls.
+           - uncertain (timeout, no usable reply): the email may still arrive, so the code is activated and the send
+             keeps counting toward the hourly limit. Audited as identity.code_send_uncertain.
+        A crash between steps leaves the reservation counted and no new code active: safe, and still bounded.
+        """
         now = time.time()
         code = f"{secrets.randbelow(10 ** 6):06d}"
         with self.database.connect(write=True) as connection:
@@ -370,23 +389,51 @@ class AudioAssessments:
                 raise WorkflowError(409, "Codes can't be sent for this assessment yet. Contact the recruiting team.")
             if self.mail is None or (dispatch_paused(connection) and not getattr(self.mail, "local", False)):
                 raise WorkflowError(503, "We can't send codes right now. Contact the recruiting team.")
-            row = verification(connection, session["id"])
-            recent = [moment for moment in json.loads(row["send_times"]) if moment > now - 3600] if row else []
+            # Create the row first so the locked read below serialises concurrent requests on PostgreSQL too.
+            connection.execute("INSERT INTO candidate_verifications (session_id) VALUES (?) ON CONFLICT(session_id) DO NOTHING",
+                               (session["id"],))
+            row = self._locked_verification(connection, session["id"])
+            recent = [moment for moment in json.loads(row["send_times"]) if moment > now - 3600]
             if len(recent) >= SENDS_PER_HOUR:
                 raise WorkflowError(429, f"We've sent {SENDS_PER_HOUR} codes in the last hour. Use the latest one, or try again later.")
-            connection.execute("""INSERT INTO candidate_verifications (session_id, code_digest, code_expires, attempts, send_times)
-                VALUES (?, ?, ?, 0, ?) ON CONFLICT(session_id) DO UPDATE SET code_digest = excluded.code_digest,
-                code_expires = excluded.code_expires, attempts = 0, send_times = excluded.send_times""",
-                (session["id"], token_digest(code), now + CODE_SECONDS, encode(recent + [now])))
-            audit(connection, opening["id"], "system:identity", "identity.code_sent", "Verification code sent automatically (template approved for this opening)",
-                  None, {"session_id": session["id"], "send": len(recent) + 1}, application_id=session["application_id"])
+            if recent_send_failures(connection, opening["id"], application["id"], "identity.code_send_failed", now) >= FAILED_SENDS_PER_HOUR:
+                raise WorkflowError(429, SEND_FAILURES_EXHAUSTED)
+            connection.execute("UPDATE candidate_verifications SET send_times = ? WHERE session_id = ?",
+                               (encode(recent + [now]), session["id"]))
+            audit(connection, opening["id"], "system:identity", "identity.code_requested",
+                  "Verification code requested (template approved for this opening)",
+                  None, {"session_id": session["id"], "send": len(recent) + 1}, application_id=application["id"])
             message = {"recipient": application["email"], "subject": CODE_SUBJECT.format(role=opening["title"]),
                        "body": CODE_BODY.format(name=application["name"], code=code), "thread_token": secrets.token_hex(8)}
-        try:
-            self.mail.send(SimpleNamespace(payload=message, operation_id="code:" + identifier(), kind="verification_email"))
-        except Exception as error:
-            raise WorkflowError(502, "We couldn't send the code. Try again in a minute.") from error
-        return {"sent": True, "email_hint": mask_email(application["email"]), "expires_in": CODE_SECONDS}
+            session_id, opening_id, application_id, email = session["id"], opening["id"], application["id"], application["email"]
+        outcome, reference = deliver_code(self.mail, message)
+        with self.database.connect(write=True) as connection:
+            row = self._locked_verification(connection, session_id)
+            present = row is not None and connection.execute("SELECT 1 FROM applications WHERE id = ?", (application_id,)).fetchone()
+            if present and outcome == "failed":
+                times = json.loads(row["send_times"])
+                if now in times:
+                    times.remove(now)
+                connection.execute("UPDATE candidate_verifications SET send_times = ? WHERE session_id = ?", (encode(times), session_id))
+                audit(connection, opening_id, "system:identity", "identity.code_send_failed", "The email provider refused the verification email",
+                      None, {"session_id": session_id}, application_id=application_id)
+            elif present:
+                # A newer request that already settled keeps its code: only the latest request's code is ever active.
+                connection.execute("""UPDATE candidate_verifications SET code_digest = ?, code_expires = ?, attempts = 0
+                    WHERE session_id = ? AND (code_expires IS NULL OR code_expires <= ?)""",
+                    (token_digest(code), now + CODE_SECONDS, session_id, now + CODE_SECONDS))
+                if outcome == "accepted":
+                    audit(connection, opening_id, "system:identity", "identity.code_sent", "The email provider accepted the verification email",
+                          None, {"session_id": session_id, "provider_reference": reference}, application_id=application_id)
+                else:
+                    audit(connection, opening_id, "system:identity", "identity.code_send_uncertain",
+                          "The email provider did not confirm the verification email; it may still arrive",
+                          None, {"session_id": session_id}, application_id=application_id)
+        if outcome == "failed":
+            raise WorkflowError(502, SEND_FAILED)
+        if outcome == "uncertain":
+            raise WorkflowError(504, SEND_UNCERTAIN)
+        return {"sent": True, "email_hint": mask_email(email), "expires_in": CODE_SECONDS}
 
     def verify_code(self, token, code):
         """Check a code. Returns a browser token for the cookie that every later candidate request needs."""

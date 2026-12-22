@@ -8,7 +8,7 @@ from .database import Database, WorkflowError, audit, identifier, one, timestamp
 from .email_provider import EmailRateLimited, EmailRejected, provider_id
 from .email_records import EMAIL_TASKS, email_payload, record_acceptance
 from .model_telemetry import model_context
-from .operations import dispatch_paused
+from .operations import agents_paused, dispatch_paused
 from .resume_documents import ResumeParseError
 from .resume_intake import persist_extraction
 from .resume_profile import ResumeProfile
@@ -19,6 +19,7 @@ from .workflow import STAGE_TRANSITIONS, application_for, apply_stage, change_ta
 
 MAX_ATTEMPTS = 3
 LEASE_SECONDS = 120
+AGENT_TASKS = {"agent_run", "agent_task"}
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,7 @@ class Worker:
             if not self.handlers:
                 return None
             kinds = ", ".join("?" for _ in self.handlers)
-            email_paused = dispatch_paused(connection)
+            email_paused, no_agents = dispatch_paused(connection), agents_paused(connection)
             left_alone = []
             # One candidate at a time. On PostgreSQL the row is locked and rows other workers hold are skipped, so two
             # workers never claim the same task; SQLite's single writer gives the same guarantee.
@@ -96,7 +97,7 @@ class Worker:
                 ).fetchone()
                 if task is None:
                     return None
-                if task["kind"] in EMAIL_TASKS and email_paused:
+                if (task["kind"] in EMAIL_TASKS and email_paused) or (task["kind"] in AGENT_TASKS and no_agents):
                     left_alone.append(task["id"])
                     continue
                 if not task_is_current(connection, task):

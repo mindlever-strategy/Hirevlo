@@ -7,6 +7,10 @@ from .email_records import decision_for
 from .email_provider import mailbox
 
 
+REMINDER = ("Recruiting task reminder",
+            "Your recruiting task is still pending. Use your current invitation or contact recruiting for help.")
+
+
 def draft_notice(connection, opening, application, kind, reference, subject, body, *,
                  event_key=None, recipient=None, context=None, actor=None):
     recipient = mailbox(recipient or application["email"] or "")
@@ -116,8 +120,7 @@ def reminder(database, actor, opening_id, application_id, kind, session_id, just
             session = one(connection, "SELECT * FROM round_sessions WHERE id=? AND application_id=?", (session_id, application_id))
         if session["submitted_at"] or session["expires_at"] <= time.time() or not is_current(progress(connection, opening, application), session["round_id"]):
             raise WorkflowError(409, "This candidate task is no longer pending.")
-        message_id = draft_notice(connection, opening, application, f"{kind}_reminder", session_id, "Recruiting task reminder",
-                                  "Your recruiting task is still pending. Use your current invitation or contact recruiting for help.",
+        message_id = draft_notice(connection, opening, application, f"{kind}_reminder", session_id, *REMINDER,
                                   context={"round_id": session["round_id"]}, actor=actor,
                                   event_key=f"{kind}_reminder:{session_id}:{int(time.time() // 86400)}")
         if not message_id:

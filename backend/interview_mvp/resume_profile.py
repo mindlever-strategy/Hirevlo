@@ -30,6 +30,8 @@ SECTION_NAMES = {
     "skills": "skills", "technical skills": "skills", "core skills": "skills", "technical expertise": "skills",
     "projects": "projects", "selected projects": "projects", "personal projects": "projects",
     "certifications": "certifications", "certificates": "certifications", "licenses and certifications": "certifications",
+    "availability": None, "notice period": None, "languages": None, "hobbies": None, "personal details": None, "declaration": None,
+    "objective": None, "career objective": None, "contact": None, "contact details": None,
     "summary": None, "professional summary": None, "profile": None, "interests": None, "references": None,
 }
 UNLISTED = object()

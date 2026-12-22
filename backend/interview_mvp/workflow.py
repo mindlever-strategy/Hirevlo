@@ -206,6 +206,51 @@ def approved_screening_profile(connection, opening, criteria_id):
     return None if legacy or approval_issues(profile) else profile
 
 
+def screening_operation(application, revision, criteria_id):
+    return f"screen:{application['id']}:{application['version']}:{revision}:{criteria_id}"
+
+
+def start_screening(connection, opening, application, criteria_id, expected_version, actor, justification):
+    """Queue the screening of a verified resume. A recruiter's request and the orchestrator share these checks; the
+    caller has already established that ``actor`` may do this."""
+    opening_id, application_id = opening["id"], application["id"]
+    profile = approved_screening_profile(connection, opening, criteria_id)
+    if profile is None:
+        raise WorkflowError(409, "Screening requires the current approved profile with valid criteria and weights.")
+    check_opening_state(opening, {"active"})
+    check_version(application, expected_version)
+    if duplicate_blocks_progress(connection, application):
+        raise WorkflowError(409, "Resolve the duplicate review before queueing screening for this application.")
+    if application["stage"] != "ready_to_screen" and not (
+        application["rescreen_required"] and application["stage"] in {"screening_review", "decision_recorded"}
+    ):
+        raise WorkflowError(409, "This application is not ready for screening.")
+    resume = latest_resume_revision(connection, application_id)
+    if resume is None or resume["verified_at"] is None:
+        raise WorkflowError(409, "Verify the current resume profile before queueing screening.")
+    revision = resume["revision"]
+    operation = screening_operation(application, revision, criteria_id)
+    existing = connection.execute("SELECT * FROM tasks WHERE operation_id = ?", (operation,)).fetchone()
+    if existing is not None and existing["status"] == "failed" and task_is_current(connection, existing):
+        # Asking again for a screening that failed runs it again, instead of accepting the request and doing nothing.
+        change_task_status(connection, existing, "queued", justification, actor=actor, ready_at=time.time(), reset_attempts=True)
+        return existing["id"]
+    plan = screening_plan()
+    payload = {"criteria_id": criteria_id, "profile": profile.model_dump(), "profile_revision": revision}
+    task_id = enqueue_task(connection, application, plan.kind, payload,
+                           criteria_id=criteria_id, operation_id=operation)
+    if plan.shadow and existing is None:
+        # Shadow mode: the screening agent also reads this candidate. Its result is stored, never recommended.
+        enqueue_task(connection, application, "agent_run", payload | {"shadow": True},
+                     criteria_id=criteria_id, operation_id="shadow:" + operation)
+    if existing is None:
+        audit(connection, opening_id, actor, "screening.queued", justification, None,
+              {"task_id": task_id, "criteria_id": criteria_id, "application_version": expected_version,
+               "profile_revision": revision},
+              application_id=application_id)
+    return task_id
+
+
 class Workflow:
     def __init__(self, database: Database):
         self.database = database
@@ -339,37 +384,8 @@ class Workflow:
     def queue_screening(self, actor, opening_id, application_id, criteria_id, expected_version, justification):
         with self.database.connect(write=True) as connection:
             opening = opening_for(connection, opening_id, actor, "recruiter")
-            profile = approved_screening_profile(connection, opening, criteria_id)
-            if profile is None:
-                raise WorkflowError(409, "Screening requires the current approved profile with valid criteria and weights.")
-            check_opening_state(opening, {"active"})
             application = application_for(connection, opening_id, application_id)
-            check_version(application, expected_version)
-            if duplicate_blocks_progress(connection, application):
-                raise WorkflowError(409, "Resolve the duplicate review before queueing screening for this application.")
-            if application["stage"] != "ready_to_screen" and not (
-                application["rescreen_required"] and application["stage"] in {"screening_review", "decision_recorded"}
-            ):
-                raise WorkflowError(409, "This application is not ready for screening.")
-            resume = latest_resume_revision(connection, application_id)
-            if resume is None or resume["verified_at"] is None:
-                raise WorkflowError(409, "Verify the current resume profile before queueing screening.")
-            revision = resume["revision"]
-            operation = f"screen:{application_id}:{expected_version}:{revision}:{criteria_id}"
-            existing = connection.execute("SELECT id FROM tasks WHERE operation_id = ?", (operation,)).fetchone()
-            plan = screening_plan()
-            payload = {"criteria_id": criteria_id, "profile": profile.model_dump(), "profile_revision": revision}
-            task_id = enqueue_task(connection, application, plan.kind, payload,
-                                   criteria_id=criteria_id, operation_id=operation)
-            if plan.shadow and existing is None:
-                # Shadow mode: the screening agent also reads this candidate. Its result is stored, never recommended.
-                enqueue_task(connection, application, "agent_run", payload | {"shadow": True},
-                             criteria_id=criteria_id, operation_id="shadow:" + operation)
-            if existing is None:
-                audit(connection, opening_id, actor, "screening.queued", justification, None,
-                      {"task_id": task_id, "criteria_id": criteria_id, "application_version": expected_version,
-                       "profile_revision": revision},
-                      application_id=application_id)
+            task_id = start_screening(connection, opening, application, criteria_id, expected_version, actor, justification)
             return public_task(one(connection, "SELECT * FROM tasks WHERE id = ?", (task_id,)))
 
     def add_application(self, actor, opening_id, name, email, justification):

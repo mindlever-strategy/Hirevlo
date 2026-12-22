@@ -46,3 +46,38 @@ def screening_plan(environ=os.environ) -> ScreeningPlan:
         logger.warning("INTERVIEW_SCREENING_MODE=%s needs INTERVIEW_AGENT_MODEL_ID or INTERVIEW_SCREENING_MODEL_ID; using single", mode)
         return SINGLE
     return PLANS[mode]
+
+
+# ---- agents that prepare work for the approval inbox -----------------------------------------------------------------------
+#
+#   INTERVIEW_AGENTS="communication=propose,resume_check=shadow"      (default: every agent off)
+#
+# off: nothing changes. shadow: proposals are stored for comparison and shown to nobody. propose: they reach the inbox.
+# The screening *evaluator* is still chosen by INTERVIEW_SCREENING_MODE; `screening` here starts screenings of verified
+# resumes and turns their recommendations into proposals.
+
+AGENTS = {
+    "job_setup": "Job setup",
+    "resume_check": "Resume check",
+    "screening": "Screening",
+    "communication": "Communication",
+    "assessment_design": "Assessment design",
+    "answer_review": "Answer evaluation",
+    "scheduling": "Scheduling",
+    "decision_brief": "Decision brief",
+}
+SWITCHES = ("off", "shadow", "propose")
+
+
+def agent_switches(environ=os.environ) -> dict[str, str]:
+    """Each agent's switch. A mistake in the setting is logged and leaves that agent off."""
+    result = dict.fromkeys(AGENTS, "off")
+    for part in (environ.get("INTERVIEW_AGENTS") or "").split(","):
+        if not part.strip():
+            continue
+        name, _, value = (item.strip().lower() for item in part.partition("="))
+        if (name != "all" and name not in AGENTS) or value not in SWITCHES:
+            logger.warning("Ignoring %r in INTERVIEW_AGENTS; use agent=off|shadow|propose with one of: all, %s", part.strip(), ", ".join(AGENTS))
+            continue
+        result.update(dict.fromkeys(AGENTS, value) if name == "all" else {name: value})
+    return result

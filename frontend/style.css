@@ -572,3 +572,16 @@ main:has(.journey-nav) { padding-top: var(--space-28); }
 .identity-portraits figcaption { font-size: var(--fs-md); color: var(--n-500); margin-top: var(--space-4); }
 .identity-stills { display: flex; gap: var(--space-8); flex-wrap: wrap; margin: var(--space-8) 0; }
 .identity-stills img { width: 120px; height: 90px; object-fit: cover; border-radius: var(--radius-8); border: 1px solid var(--n-150); background: var(--media); }
+
+/* Approval inbox: a tick box beside a row that opens to show the evidence and the exact text. */
+.approval-row { display: flex; align-items: flex-start; gap: var(--space-12); border-top: 1px solid var(--n-150); padding: var(--space-8) 0; }
+.approval-row > input[type="checkbox"], .approval-spacer { flex: 0 0 18px; width: 18px; height: 18px; margin: var(--space-16) 0 0; accent-color: var(--b-600); }
+.approval-item { flex: 1; min-width: 0; }
+.approval-item > summary { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); color: var(--n-900); }
+.approval-item > summary > .row-copy { flex: 1 1 220px; }
+.approval-item > .alert { margin: 0 0 var(--space-10); }
+.approval-item .actions { margin-top: var(--space-12); align-items: center; }
+.approval-editor { margin-top: var(--space-16); }
+.approval-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-12); margin-bottom: var(--space-12); }
+
+.pre-line { white-space: pre-line; overflow-wrap: anywhere; }
