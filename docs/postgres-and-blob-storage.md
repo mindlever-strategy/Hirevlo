@@ -58,8 +58,10 @@ docker compose up -d --wait postgres                       # 127.0.0.1:55432, us
 python -m pytest -q tests                                   # SQLite; PostgreSQL-specific tests also run if the server is reachable
 $env:INTERVIEW_TEST_BACKEND = "postgres"; python -m pytest -q tests                      # the whole suite on PostgreSQL
 $env:INTERVIEW_TEST_BACKEND = "postgres"; $env:INTERVIEW_TEST_BLOBS = "disk"; python -m pytest -q tests   # ...with files in a blob store
+python tools/run_tests.py both                              # both databases, in parallel groups
 docker compose down
 ```
 
 Each test gets a private schema on PostgreSQL (dropped afterwards). Tests marked `sqlite_only` inspect SQLite internals and are skipped there.
+A PostgreSQL run stops with an error when the server can't be reached.
 `INTERVIEW_TEST_POSTGRES_URL` points the tests at another server. Nothing in the tests calls AWS: the S3 store is tested with a fake client.

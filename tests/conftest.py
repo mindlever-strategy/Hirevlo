@@ -87,6 +87,22 @@ ON_POSTGRES = BACKEND == "postgres"
 SQLITE_ONLY_TESTS = {"test_agent_runs.py::test_migration_18_creates_the_agent_tables_and_cascades_from_tasks"}
 
 
+def pytest_sessionstart(session):
+    """A PostgreSQL run without PostgreSQL would skip every test and still look like a pass, so it stops here instead."""
+    if BACKEND not in {"sqlite", "postgres"}:
+        pytest.exit("INTERVIEW_TEST_BACKEND must be 'sqlite' or 'postgres'", returncode=4)
+    if not ON_POSTGRES:
+        return
+    url = os.environ.get("INTERVIEW_TEST_POSTGRES_URL", DEFAULT_POSTGRES_URL)
+    try:
+        import psycopg
+
+        with psycopg.connect(url, connect_timeout=5):
+            pass
+    except Exception as error:
+        pytest.exit(f"INTERVIEW_TEST_BACKEND=postgres, but the test database can't be used ({type(error).__name__}); {START_HINT}", returncode=4)
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "sqlite_only: exercises SQLite file migrations or SQLite internals; skipped on PostgreSQL")
 

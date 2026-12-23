@@ -1,7 +1,7 @@
 from io import BytesIO
 import json
 from xml.sax.saxutils import escape
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from PIL import Image, ImageDraw, ImageFont
 import pytest
@@ -42,16 +42,17 @@ def pdf(*lines):
 
 
 def docx(*lines):
+    """The same lines always give the same bytes: ZipInfo has a fixed date, where a plain name would get the current time."""
     content = "".join("<w:p><w:r><w:t>" + escape(line) + "</w:t></w:r></w:p>" for line in lines)
     buffer = BytesIO()
     with ZipFile(buffer, "w") as archive:
-        archive.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        archive.writestr(ZipInfo("word/document.xml"), '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
                          "<w:body>" + content + "</w:body></w:document>")
-        archive.writestr("[Content_Types].xml", '<?xml version="1.0"?>'
+        archive.writestr(ZipInfo("[Content_Types].xml"), '<?xml version="1.0"?>'
                          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
                          '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
                          "</Types>")
-        archive.writestr("_rels/.rels", '<?xml version="1.0"?>'
+        archive.writestr(ZipInfo("_rels/.rels"), '<?xml version="1.0"?>'
                          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
                          "</Relationships>")
