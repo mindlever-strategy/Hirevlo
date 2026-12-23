@@ -12,6 +12,7 @@ from .api import create_app
 from .database import Database, WorkflowError
 from .deployment import DeploymentError, deployment_from_env, legal_from_env
 from .scanning import scanner_setting_problem
+from .media import recording_decoder_problem
 from .email_provider import configured_email_provider
 from .operations import set_agents_pause, set_dispatch_pause
 from .privacy import erase_candidate
@@ -99,6 +100,11 @@ def main():
         problem = scanner_setting_problem(deployment.hosted)
         if problem:
             parser.exit(2, f"{problem}\n")
+        problem = recording_decoder_problem()
+        if problem and deployment.hosted:
+            parser.exit(2, f"{problem}\n")
+        if problem:
+            print(f"Warning: {problem}", flush=True)
         if deployment.public_origin:
             print(f"Public address: {deployment.public_origin} (links, allowed hosts and secure cookies follow it)", flush=True)
         uvicorn.run(create_app(args.db, secure_cookie=deployment.secure_cookie, allowed_hosts=deployment.allowed_hosts,

@@ -30,7 +30,8 @@ Deploying creates billed AWS resources and needs the owner's approval first.
 On the instance, `staging/pilot-host/bootstrap.sh` installs Python 3.14 (the version the lock files are compiled
 for), Caddy 2.11.9 (checksum-pinned), ClamAV 1.5 with `freshclam`, builds `/opt/ims/venv` from the hash-locked
 `requirements-staging.txt` (and `requirements-dev.txt`, whose test tools the dress rehearsal needs), prepares
-the database (migrations, and a limited login for the services with a new password each time) and starts:
+the database (migrations, and a limited login for the services with a new password each time) and starts the units below.
+The virtual environment includes `ffmpeg` (package `imageio-ffmpeg`), which measures recorded answers; the API will not start without it.
 
 | Unit | What it runs |
 |---|---|
