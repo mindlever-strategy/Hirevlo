@@ -1,143 +1,102 @@
 # Backup and Restore
 
-The pilot runs on one EC2 host with SQLite on an encrypted volume. With SQLite every uploaded file (resumes, audio,
-identity images, take-home uploads) is stored inside the database file, so **a backup of the database is a backup of
-all candidate data**. Treat backups with the same care as the live database.
+On AWS the app uses PostgreSQL (RDS) and keeps uploaded files in S3. Backups hold candidate data: treat them with the same
+care as the live database. Backups of a local SQLite database work differently; see the last section.
 
-Code: `backend/interview_mvp/backup.py`. Units: `staging/pilot-host/ims-backup.service` and `ims-backup.timer`.
-Tests: `tests/test_backup.py`.
+Setup: `staging/pilot-host-stack.yaml`. Code: `backend/interview_mvp/prepare_database.py`, `backup.py` (the erasure log).
 
-## What a backup is
+## What is backed up
 
-Every night `python -m interview_mvp --db /var/lib/ims/recruiting.db backup`:
+| What | How | Kept |
+|---|---|---|
+| Database | RDS does it by itself: any second of the last 30 days, up to about 5 minutes ago | `BackupRetentionDays` (30, at most 35) |
+| Uploaded files | The files bucket keeps a deleted or replaced file as an old version | `BackupRetentionDays` after deletion |
+| Erasure log | One small JSON object per erasure in the backup bucket, and a line on the host | `ErasureLogRetentionDays` (180) |
+| Manual and final snapshots | Only when you take one, or delete the stack | **Until you delete them** |
 
-1. Takes an online copy of the database with SQLite's backup API while the web and worker services keep running.
-   The copy is one consistent committed state. Writers wait for the copy (their busy timeout is 15 s), so it runs at
-   night.
-2. Copies the screening agent's checkpoint store (`agent-checkpoints.sqlite`, or `INTERVIEW_AGENT_CHECKPOINT_PATH`)
-   the same way, if it exists. The two files are copied one after the other, not atomically together; a checkpoint
-   only lets an interrupted agent run resume, so a small gap between them is harmless.
-3. Checks each copy (`PRAGMA integrity_check`; the database's schema version must be one this release knows) and
-   records its SHA-256.
-4. Compresses each copy (gzip) and uploads it, then writes `manifest.json` last. A backup without a manifest is
-   incomplete and is never restored.
-5. Copies any erasure-log entries the store lacks (see below). On S3, retention is the bucket's lifecycle rule; a
-   folder store is pruned here.
+The instance has no RDS rights and cannot delete old file versions or erasure-log entries, so someone who takes over the
+host cannot remove the backups.
 
-The working copies are made in a temporary folder beside the database (same encrypted volume) and deleted at the end.
+**An erased candidate's data stays in backups for up to 30 days.** The privacy notice promises 60 at most, so delete every
+manual snapshot within 30 days.
 
-Layout in the store:
+Check now and then that `LatestRestorableTime` is a few minutes ago:
 
+```powershell
+aws rds describe-db-instances --db-instance-identifier <DatabaseId> --query "DBInstances[0].[LatestRestorableTime,BackupRetentionPeriod]"
 ```
-<prefix>/backups/20261220T023000Z-1a2b3c/database.sqlite.gz
-<prefix>/backups/20261220T023000Z-1a2b3c/agent-checkpoints.sqlite.gz
-<prefix>/backups/20261220T023000Z-1a2b3c/manifest.json
-<prefix>/erasures/20261221T101500Z-<entry id>.json
-```
-
-## Settings
-
-Put these in `/etc/ims/ims.env` (root-only, read by systemd for every ims unit). Operator commands must run with the
-same settings: `erase-candidate` writes to the erasure log in the store, so it needs them too. Run them as the ims
-user with the file loaded, for example:
-
-```sh
-sudo systemd-run --uid=ims --gid=ims --pty --wait --collect -p EnvironmentFile=/etc/ims/ims.env \
-  -p WorkingDirectory=/opt/ims/app /opt/ims/venv/bin/python -m interview_mvp --db /var/lib/ims/recruiting.db list-backups
-```
-
-An erasure run without `INTERVIEW_BACKUP_URL` is still written to the local log, and the next nightly backup copies it
-to the store.
-
-| Setting | Value |
-|---|---|
-| `INTERVIEW_BACKUP_URL` | `s3://<BackupBucket>/pilot` in production (the pilot-host stack output). `file:///path` only for tests and drills (no encryption of its own). |
-| `INTERVIEW_BACKUP_KMS_KEY` | The stack's DataKey ARN. Required for `s3://`: every object is written with SSE-KMS under it, and the backup fails if S3 does not report `aws:kms`. |
-| `INTERVIEW_BACKUP_RETENTION_DAYS` | Default `30`. Prunes a folder store; on S3 keep it equal to the stack's `BackupRetentionDays`. |
-| `INTERVIEW_ERASURE_LOG_PATH` | Default `erasure-log.jsonl` beside the database. |
-
-The backup covers the SQLite pilot. With `INTERVIEW_DATABASE_URL` set (PostgreSQL) `backup` and `restore` refuse;
-use RDS snapshots there. `reapply-erasures` works on both.
-
-### S3 bucket and permissions
-
-`staging/pilot-host-stack.yaml` creates the bucket: public access blocked, default SSE-KMS under the stack's key,
-TLS-only policy, versioning on, and a lifecycle rule that expires objects (and noncurrent versions) after
-`BackupRetentionDays` (default 30). The instance role can put, get and list, **but not delete**: a compromised host
-cannot remove earlier backups. So on S3 the backup command never deletes anything; the lifecycle rule enforces
-retention. The role also needs `kms:GenerateDataKey` and `kms:Decrypt` on the key.
-
-## Retention: 30 days
-
-- Backups are kept for 30 days. On S3 the lifecycle rule expires each object 30 days after it was written (and its
-  noncurrent versions 30 days later). With a folder store, `backup` deletes backups older than
-  `INTERVIEW_BACKUP_RETENTION_DAYS` (never the newest complete one) and incomplete ones older than a day.
-- A stopped timer on S3 means backups keep expiring with none replacing them: watch for failed runs (below).
-- **An erased candidate's data stays in backups taken before the erasure until those backups age out: at most 30
-  days.** The privacy notice must say so. A restore never brings an erased candidate back (next section).
-- Erasure-log entries expire on the same 30-day lifecycle on S3 (32 days in a folder store). An entry is always
-  written after every backup that predates its erasure, so it outlives them. The local log holds only application ids
-  and times and is not pruned.
 
 ## Erasure and restore
 
-`erase-candidate` records each erasure outside the database: one small JSON object per erasure in
-`<prefix>/erasures/` and one line in the local log, holding **only application ids and the time** — never names,
-emails or other candidate content. It is written inside the erasure's transaction: if the log cannot be written, the
-erasure rolls back and can simply be run again (it fails closed when S3 is unreachable).
+`erase-candidate` records each erasure outside the database, holding **only application ids and the time**. It is written
+inside the erasure's transaction: if the log cannot be written, the erasure rolls back and can simply be run again.
 
-`restore` runs `reapply-erasures` automatically: every logged application that the restored database still holds is
-erased again (local log and store entries together). The raw inbound messages were deleted at the provider by the
-first erasure, so the re-erasure does not call the provider. The re-erasure is not logged again.
+After a restore, `reapply-erasures` erases every logged application the restored database still holds. The raw inbound
+messages were already deleted at the provider, so it does not call the provider again.
 
-If an application cannot be erased again (for example a task that was `running` when the backup was taken), the
-command exits with status 3 and lists it under `erasures.failed`. Keep the services stopped, resolve it, and run
-`python -m interview_mvp --db ... reapply-erasures` until it reports no failures.
-
-## Checking that backups run
-
-```sh
-systemctl list-timers ims-backup.timer          # next and last run
-journalctl -u ims-backup.service --since -2d    # the manifest is printed as JSON on success
-# list-backups, run as shown under Settings (systemd-run with /etc/ims/ims.env)
-```
-
-A failed backup leaves the service in the `failed` state (`systemctl --failed`). The timer has `Persistent=true`, so
-a night missed while the host was off runs at the next boot.
-
-## Restore drill (monthly, and before the pilot starts)
-
-Restore into a scratch path on the host; the live database is not touched. Run each command as shown under Settings
-(as the ims user, with `/etc/ims/ims.env` loaded).
-
-1. `list-backups` and pick last night's backup id.
-2. Restore into a scratch folder on the encrypted volume:
-   ```sh
-   python -m interview_mvp --db /var/lib/ims/drill/recruiting.db restore <backup-id>
-   ```
-   The output shows the backup id, schema version, the files restored, `email_paused: true`, the erasures reapplied,
-   and the `workflow_exceptions` report (same as `audit-workflow`).
-3. Check: the command exited 0; `erasures.failed` is empty; every application erased since the backup appears under
-   `erasures.erased_again` (compare with the erasure log); the workflow report has no new findings.
-4. Optionally start a web process on another port against the drill copy and sign in to look at one opening.
-5. Delete the drill folder: `rm -rf /var/lib/ims/drill`. Record the date, backup id and result in the pilot log.
-
-The automated version of this drill is `tests/test_backup.py` (restore round trip, consistency under writes,
-corruption refused, overwrite refused, erasure reapplied, checkpoints included, stubbed S3 with SSE-KMS).
+If an application cannot be erased again (for example a task was `running` at that moment), the command exits with status 3
+and lists it under `failed`. Keep the services stopped, resolve it, and run it again until it reports no failures.
 
 ## Restoring the live database
 
-1. Stop the services and the timer: `systemctl stop ims-backup.timer ims-worker ims-api`.
-2. Load the settings and run:
-   ```sh
-   python -m interview_mvp --db /var/lib/ims/recruiting.db restore <backup-id> --force
+RDS never overwrites a database: it creates a new one beside the old one. The names in `<...>` are stack outputs.
+
+1. On the host, stop the app: `sudo systemctl stop ims-worker ims-api`. Visitors see "The hiring site is restarting".
+2. From your computer, create the restored database (10 to 30 minutes) and get its address:
+
+   ```powershell
+   aws rds restore-db-instance-to-point-in-time --source-db-instance-identifier <DatabaseId> --target-db-instance-identifier ims-restored-20270124 --restore-time 2027-01-24T09:55:00Z --db-subnet-group-name <DatabaseSubnetGroup> --vpc-security-group-ids <DatabaseSecurityGroupId> --no-publicly-accessible --deletion-protection --copy-tags-to-snapshot
    ```
-   Without `--force` the restore refuses to touch an existing database. With `--force` it still refuses while
-   anything holds the database. It downloads and verifies everything **before** replacing anything; a corrupted or
-   altered backup (checksum, integrity or schema mismatch) is refused and nothing changes.
-3. The current files (database, its `-wal`/`-shm`/`-journal`, agent checkpoints) are kept beside it as
-   `*.pre-restore-<time>`. They hold candidate data: delete them once the restore is accepted.
-4. The restore **pauses all outgoing candidate email**: the restored database does not know what was sent after the
-   backup was taken. Before `resume-email`, reconcile queued and recent email tasks against the provider's sending
-   records so nothing is sent twice.
-5. Start the services (`systemctl start ims-api ims-worker ims-backup.timer`) and check the dashboard.
+
+   ```powershell
+   aws rds wait db-instance-available --db-instance-identifier ims-restored-20270124
+   ```
+
+   ```powershell
+   aws rds describe-db-instances --db-instance-identifier ims-restored-20270124 --query "DBInstances[0].[Endpoint.Address,BackupRetentionPeriod]"
+   ```
+
+3. On the host, put that address in `IMS_DB_HOST` in `/etc/ims/bootstrap.env`, then prepare the restored database. **Do not
+   run bootstrap yet: it starts the worker, which could send old emails again.**
+
+   ```bash
+   cd /opt/ims/app && sudo /opt/ims/venv/bin/python -m interview_mvp.prepare_database
+   ```
+
+4. With the `ims` helper from the Pilot Host Guide (step 5), hold all email, erase again, and look for problems:
+
+   ```bash
+   ims pause-email --reason "restored to 2027-01-24 09:55 UTC"
+   ims reapply-erasures
+   ims audit-workflow
+   ```
+
+   `failed` must be empty. The audit can list a stale approval when an erased candidate was on an approved shortlist:
+   that shortlist needs approving again.
+5. Start the app: `sudo systemctl start ims-api ims-worker`, and check the dashboard. Open a resume: a file deleted between
+   the restore time and now is missing until you restore its old version in the files bucket. Never do that for a candidate
+   who was erased.
+6. Email stays paused, because the restored database does not know what was sent after that time. Compare queued and recent
+   email with the provider's sending records, then `ims resume-email --reason "..."`.
+7. The restored database is outside the stack. Keep the old one until the restore is accepted, then plan how to bring the
+   new one under the stack (CloudFormation resource import) or keep managing it by hand. Until then, don't change database
+   parameters in the stack.
+
+## Restore drill (before the first real candidate, then every few months)
+
+Do steps 2 to 4 with a restore time of an hour ago, in a quiet hour with the app stopped, then put the original address back
+in `IMS_DB_HOST`, run `prepare_database` again and start the app. (Both databases use the same erasure log. The drill leaves
+the live database unchanged except for a new password for the services' login.) Check that `failed` is empty and that
+candidates erased in the last hour are gone. Then turn off deletion protection on the drill database and delete it without a final
+snapshot. Record the date and result in the pilot log.
+
+This sequence was rehearsed locally on PostgreSQL 16 on 23 December 2026 with made-up data. It has not been run on AWS yet.
+
+## Local SQLite databases
+
+`python -m interview_mvp --db FILE backup`, `list-backups` and `restore` cover SQLite only, and refuse to run when
+`INTERVIEW_DATABASE_URL` is set. A backup is a checked, compressed copy of the database (which on SQLite includes every
+uploaded file) and the agent checkpoints, in the folder or bucket named by `INTERVIEW_BACKUP_URL` (`file:///directory`, or
+`s3://bucket/prefix` with `INTERVIEW_BACKUP_KMS_KEY`). A folder store keeps `INTERVIEW_BACKUP_RETENTION_DAYS` (30).
+`restore` needs `--force` to replace an existing database, keeps the old files as `*.pre-restore-<time>`, pauses email and
+reapplies erasures by itself. Tests: `tests/test_backup.py`.

@@ -4,7 +4,7 @@ import json
 import time
 
 from .agents.mode import screening_plan
-from . import blobs
+from . import blobs, usage
 from .database import Database, WorkflowError, audit, encode, identifier, one, timestamp
 from .email_records import versioned_email_is_current
 from .profile_schema import approval_issues, profile_from_record
@@ -32,8 +32,8 @@ def opening_for(connection, opening_id, actor, role=None):
     result = one(
         connection,
         f"""SELECT o.* FROM openings o WHERE o.id = ? AND EXISTS (
-               SELECT 1 FROM opening_staff s WHERE s.opening_id = o.id AND s.staff_id = ?
-               AND (? IS NULL OR s.role = ?)
+               SELECT 1 FROM opening_staff s JOIN staff ON staff.id = s.staff_id AND staff.customer_id = o.customer_id
+               WHERE s.opening_id = o.id AND s.staff_id = ? AND (? IS NULL OR s.role = ?)
            ){connection.row_lock}""",
         (opening_id, actor, role, role),
     )
@@ -46,6 +46,15 @@ def opening_for(connection, opening_id, actor, role=None):
             raise WorkflowError(409, "This account holds both the recruiter and hiring manager roles on this opening. "
                                      "An operator must remove one before it can take role-specific actions.")
     return result
+
+
+def lock_company(connection, opening_id, actor):
+    """Lock the company of an opening the actor works on. Always before opening_for: company first, then opening, is the
+    order the owner's admin actions use, so the two cannot deadlock on PostgreSQL. The internal company needs no lock."""
+    company = one(connection, """SELECT c.id, c.internal FROM customers c JOIN openings o ON o.customer_id = c.id
+                                 JOIN opening_staff s ON s.opening_id = o.id WHERE o.id = ? AND s.staff_id = ?""", (opening_id, actor))
+    if not company["internal"]:
+        connection.execute(f"SELECT id FROM customers WHERE id = ?{connection.row_lock}", (company["id"],)).fetchone()
 
 
 def application_for(connection, opening_id, application_id):
@@ -235,6 +244,8 @@ def start_screening(connection, opening, application, criteria_id, expected_vers
         # Asking again for a screening that failed runs it again, instead of accepting the request and doing nothing.
         change_task_status(connection, existing, "queued", justification, actor=actor, ready_at=time.time(), reset_attempts=True)
         return existing["id"]
+    if existing is None:
+        usage.check_can_screen(connection, opening, application_id)
     plan = screening_plan()
     payload = {"criteria_id": criteria_id, "profile": profile.model_dump(), "profile_revision": revision}
     task_id = enqueue_task(connection, application, plan.kind, payload,
@@ -251,6 +262,15 @@ def start_screening(connection, opening, application, criteria_id, expected_vers
     return task_id
 
 
+def team(connection, opening_id):
+    """Who works on the opening, and who hasn't used their invitation yet."""
+    return [{"id": row["id"], "name": row["name"] or row["username"], "username": row["username"], "role": row["role"],
+             "invite": None if row["last_sign_in_at"] or row["expires_at"] is None else "waiting" if row["expires_at"] > time.time() else "expired"}
+            for row in connection.execute("""SELECT s.id, s.name, s.username, s.last_sign_in_at, t.role, l.expires_at FROM opening_staff t
+                                             JOIN staff s ON s.id = t.staff_id LEFT JOIN staff_setup_links l ON l.staff_id = s.id
+                                             WHERE t.opening_id = ? AND s.disabled_at IS NULL ORDER BY t.role DESC, s.username""", (opening_id,))]
+
+
 class Workflow:
     def __init__(self, database: Database):
         self.database = database
@@ -258,8 +278,14 @@ class Workflow:
     def create_opening(self, actor, title, justification):
         opening_id = identifier()
         with self.database.connect(write=True) as connection:
-            connection.execute("INSERT INTO openings (id, title, candidate_access_mode, created_at) VALUES (?, ?, 'email_code', ?)",
-                               (opening_id, title, timestamp()))
+            # The company row is locked, so two openings created at once cannot both start as its trial.
+            customer = connection.execute(f"""SELECT * FROM customers WHERE id = (SELECT customer_id FROM staff WHERE id = ?)
+                                              {connection.row_lock}""", (actor,)).fetchone()
+            if customer is None:
+                raise WorkflowError(403, "The owner account can't create openings. Use a staff account.")
+            connection.execute("""INSERT INTO openings (id, title, candidate_access_mode, created_at, customer_id)
+                                  VALUES (?, ?, 'email_code', ?, ?)""", (opening_id, title, timestamp(), customer["id"]))
+            usage.start_offer(connection, opening_id, customer)
             connection.execute("INSERT INTO opening_staff VALUES (?, ?, 'recruiter')", (opening_id, actor))
             from .plans import TEMPLATES, insert_plan  # plans imports this module
             insert_plan(connection, opening_id, "current", TEMPLATES["current"][1], actor,
@@ -268,40 +294,48 @@ class Workflow:
                   {"title": title, "state": "draft", "version": 1})
         return self.opening(actor, opening_id)
 
-    def grant_role(self, opening_id, username, role, justification):
+    def grant_role(self, opening_id, username, role, justification, *, actor=None, record=None):
+        """``record(connection, opening, staff)`` lets the admin screens log the change in the same transaction."""
         if role not in {"recruiter", "hiring_manager"}:
             raise WorkflowError(400, "Invalid opening role")
         if not justification.strip():
             raise WorkflowError(400, "A reason for the role assignment is required")
         with self.database.connect(write=True) as connection:
-            one(connection, "SELECT id FROM openings WHERE id = ?", (opening_id,))
-            staff = one(connection, "SELECT id FROM staff WHERE username = ?", (username,))
-            conflicting = connection.execute(
-                "SELECT role FROM opening_staff WHERE opening_id = ? AND staff_id = ? AND role <> ?",
-                (opening_id, staff["id"], role),
-            ).fetchone()
-            if conflicting:
-                raise WorkflowError(409, f"{username} is already the {conflicting['role'].replace('_', ' ')} on this "
-                                         "opening. Recruiter and hiring manager must be different people.")
-            changed = connection.execute(
-                "INSERT INTO opening_staff VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-                (opening_id, staff["id"], role),
-            )
-            if changed.rowcount:
-                audit(connection, opening_id, f"operator:{getpass.getuser()}", "opening.role_granted", justification,
-                      None, {"staff_id": staff["id"], "role": role})
+            opening = one(connection, "SELECT * FROM openings WHERE id = ?", (opening_id,))
+            staff = one(connection, "SELECT * FROM staff WHERE username = ? AND customer_id = ?", (username, opening["customer_id"]))
+            if self.give_role(connection, opening, staff, role, justification, actor) and record:
+                record(connection, opening, staff)
 
-    def revoke_role(self, opening_id, username, role, justification):
+    @staticmethod
+    def give_role(connection, opening, staff, role, justification, actor=None):
+        """Give someone of the opening's company a role on it. False when they already have it."""
+        conflicting = connection.execute(
+            "SELECT role FROM opening_staff WHERE opening_id = ? AND staff_id = ? AND role <> ?",
+            (opening["id"], staff["id"], role),
+        ).fetchone()
+        if conflicting:
+            raise WorkflowError(409, f"{staff['username']} is already the {conflicting['role'].replace('_', ' ')} on this "
+                                     "opening. Recruiter and hiring manager must be different people.")
+        changed = connection.execute("INSERT INTO opening_staff VALUES (?, ?, ?) ON CONFLICT DO NOTHING", (opening["id"], staff["id"], role))
+        if changed.rowcount:
+            audit(connection, opening["id"], actor or f"operator:{getpass.getuser()}", "opening.role_granted", justification,
+                  None, {"staff_id": staff["id"], "role": role})
+        return bool(changed.rowcount)
+
+    def revoke_role(self, opening_id, username, role, justification, *, actor=None, record=None):
         if not justification.strip():
             raise WorkflowError(400, "A reason for the role removal is required")
         with self.database.connect(write=True) as connection:
-            staff = one(connection, "SELECT id FROM staff WHERE username = ?", (username,))
+            opening = one(connection, "SELECT * FROM openings WHERE id = ?", (opening_id,))
+            staff = one(connection, "SELECT * FROM staff WHERE username = ?", (username,))
             removed = connection.execute("DELETE FROM opening_staff WHERE opening_id = ? AND staff_id = ? AND role = ?",
                                          (opening_id, staff["id"], role))
             if not removed.rowcount:
                 raise WorkflowError(404, "That role assignment does not exist")
-            audit(connection, opening_id, f"operator:{getpass.getuser()}", "opening.role_revoked", justification,
+            audit(connection, opening_id, actor or f"operator:{getpass.getuser()}", "opening.role_revoked", justification,
                   {"staff_id": staff["id"], "role": role}, None)
+            if record:
+                record(connection, opening, staff)
 
     def list_openings(self, actor):
         with self.database.connect() as connection:
@@ -325,6 +359,8 @@ class Workflow:
             from .plans import plan_rounds, public_round
             opening["rounds"] = [public_round(row) for row in plan_rounds(connection, opening["active_plan_id"])]
             opening.update(self._lifetime(connection, opening))
+            opening["usage"] = usage.for_customer(connection, opening)
+            opening["team"] = team(connection, opening_id)
             opening["tasks"] = [public_task(row) for row in connection.execute(
                 """SELECT * FROM tasks WHERE opening_id = ? AND status IN ('queued', 'running', 'failed', 'reconcile')
                    ORDER BY updated_at DESC, id""", (opening_id,),
@@ -355,6 +391,8 @@ class Workflow:
             check_version(opening, expected_version)
             allowed, state = OPENING_ACTIONS[action]
             check_opening_state(opening, allowed)
+            if action == "resume" and usage.on_hold(connection, opening_id):
+                raise WorkflowError(409, "Your account manager paused this opening. Contact them to resume it.")
             connection.execute("UPDATE openings SET state = ?, version = version + 1 WHERE id = ?",
                                (state, opening_id))
             audit(connection, opening_id, actor, "opening." + action, justification,
@@ -423,10 +461,12 @@ class Workflow:
 
     def attach_resume(self, actor, opening_id, application_id, filename, contents, expected_version, justification):
         with self.database.connect(write=True) as connection:
+            lock_company(connection, opening_id, actor)
             opening = opening_for(connection, opening_id, actor, "recruiter")
             check_opening_state(opening, {"draft", "active"})
             application = application_for(connection, opening_id, application_id)
             check_version(application, expected_version)
+            usage.resumes_left(connection, opening)
             attach_document(connection, application, filename, contents, actor, justification)
         return self.application(actor, opening_id, application_id)
 
@@ -438,13 +478,15 @@ class Workflow:
                            (document_id, application_id))
             return dict(document) | {"contents": blobs.read(connection, blobs.RESUMES, document)}
 
-    def history(self, actor, opening_id):
+    def history(self, actor, opening_id, before=None):
+        """The newest 100 events, or the 100 just before event `before`."""
         with self.database.connect() as connection:
             opening_for(connection, opening_id, actor)
             rows = connection.execute(
                 """SELECT audit_events.*, COALESCE(staff.username, audit_events.actor) AS reviewer
                    FROM audit_events LEFT JOIN staff ON staff.id = audit_events.actor
-                   WHERE opening_id = ? ORDER BY id DESC LIMIT 100""", (opening_id,),
+                   WHERE opening_id = ?""" + (" AND audit_events.id < ?" if before else "") + """
+                   ORDER BY audit_events.id DESC LIMIT 100""", (opening_id, before) if before else (opening_id,),
             )
             return [dict(row) | {
                 "previous_value": json.loads(row["previous_value"]), "updated_value": json.loads(row["updated_value"]),

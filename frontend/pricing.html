@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#292345">
+  <meta name="description" content="One price per candidate, with every round included. Resume screening and your whole hiring team are free.">
+  <!-- Address behind every contact button. Replace before publishing. -->
+  <meta name="contact-email" content="demo@example.com">
+  <title>HireVlo · Pricing</title>
+  <link rel="icon" type="image/png" href="/assets/hirevlo-mark.png">
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/tokens.css">
+  <link rel="stylesheet" href="/assets/theme.css">
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/chrome.css">
+  <script src="/assets/ui.js" defer></script>
+  <script src="/assets/prices.js" defer></script>
+  <script src="/assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="logo" href="/home"><img class="brand-logo light-only" src="/assets/hirevlo-light.png" width="720" height="180" alt="HireVlo home"><img class="brand-logo dark-only" src="/assets/hirevlo-dark.png" width="720" height="180" alt="HireVlo home"></a>
+  <nav aria-label="Main">
+    <a class="wide-only" href="/#plans">Hiring plans</a>
+    <a class="wide-only" href="/#control">Who decides</a>
+    <a href="/pricing" aria-current="page">Pricing</a>
+    <a class="wide-only" href="/app">Sign in</a>
+    <a class="cta" href="/trial">Start free trial</a>
+    <button class="theme-toggle" type="button"><span class="light-only"><span aria-hidden="true">☾</span> <span class="theme-name">Dark mode</span></span><span class="dark-only"><span aria-hidden="true">☀</span> <span class="theme-name">Light mode</span></span></button>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero band">
+    <div class="hero-copy">
+      <h1>One price per candidate, every round included</h1>
+      <p class="lead">A candidate who takes a test, a voice round and an interview counts once. Screening resumes and adding your team cost nothing extra.</p>
+      <p class="aside">Prices are in US dollars and exclude taxes.</p>
+    </div>
+    <form class="estimate" id="estimate">
+      <label for="candidates">Candidates assessed for one opening <output id="candidates-out" for="candidates">40</output></label>
+      <input type="range" id="candidates" min="10" max="600" step="10" value="40">
+      <div class="bars" id="bars"></div>
+      <p class="verdict" id="verdict" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <section class="band" id="tiers">
+    <h2 class="hidden-title">Plans</h2>
+    <div class="tiers">
+      <article>
+        <h3>Trial</h3>
+        <p>Try it on a real role before you pay.</p>
+        <p class="price"><strong>Free</strong> once per company</p>
+        <ul class="plain">
+          <li><strong data-included="trial"></strong> assessed candidates</li>
+          <li>Up to <span data-resumes></span> resumes screened</li>
+          <li>Every round type</li>
+          <li>No card needed</li>
+        </ul>
+        <a class="cta outline" href="/trial">Start free trial</a>
+      </article>
+      <article>
+        <h3>Single opening</h3>
+        <p>One role to fill, no subscription.</p>
+        <p class="price"><strong data-price="single"></strong> per opening</p>
+        <ul class="plain">
+          <li><strong data-included="single"></strong> assessed candidates</li>
+          <li><span data-extra="single"></span> for each one after that, up to <span data-max="single"></span></li>
+          <li>You set up the role yourself: start with the trial, then upgrade</li>
+        </ul>
+        <a class="cta" href="/trial">Start with one role</a>
+      </article>
+      <article>
+        <h3>Campus drive</h3>
+        <p>High-volume graduate hiring, set up with you.</p>
+        <p class="price"><strong data-price="small"></strong> for <span data-included="small"></span> candidates</p>
+        <ul class="plain">
+          <li><strong data-price="standard"></strong> for <span data-included="standard"></span> candidates</li>
+          <li><span data-extra="standard"></span> for each one after that, on either size</li>
+          <li>We set up the plan, questions and links with you</li>
+        </ul>
+        <a class="cta outline" data-contact="Campus drive" href="#contact">Plan a drive</a>
+      </article>
+    </div>
+  </section>
+
+  <section class="counts band">
+    <h2>What counts as an assessed candidate</h2>
+    <div class="ledger">
+      <div>
+        <h3>Included</h3>
+        <ul class="plain">
+          <li>Every resume you upload and screen (on the free trial, up to <span data-resumes></span> resumes, each screened up to <span data-screenings></span> times)</li>
+          <li>Eligibility questions</li>
+          <li>Candidates who never start their round</li>
+          <li>Recruiters, hiring managers and interviewers</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Counted once per opening</h3>
+        <p>A candidate counts when they first do any one of these. Later rounds for the same opening add nothing.</p>
+        <ul class="plain">
+          <li>Submit a voice round</li>
+          <li>Submit a written test or take-home</li>
+          <li>Book a live interview</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="intro">
+      <h2>The whole product, at every price</h2>
+      <p>You pay for volume and for help with setup. Safeguards and round types are never held back.</p>
+    </div>
+    <ul class="everything">
+      <li>All seven round types</li><li>Plan templates by role</li><li>Quoted evidence for each finding</li>
+      <li>Voice transcripts and rubric scores</li><li>Interview booking and calendar files</li><li>Interviewer scorecards</li>
+      <li>Email approval before sending</li><li>Email code or photo identity checks</li><li>Decision log and candidate erasure</li>
+    </ul>
+  </section>
+
+  <section class="faq band">
+    <h2>Before you ask</h2>
+    <div>
+      <details open><summary>What happens if we go over the included number?</summary><p>Each further candidate is charged at the extra rate shown for your opening or drive. A single opening covers up to <span data-max="single"></span> assessed candidates. Beyond that, choose a campus drive.</p></details>
+      <details><summary>Will the AI reject anyone?</summary><p>No. It prepares findings and scores with their sources. A person on your team records every rejection.</p></details>
+      <details><summary>Does it phone candidates?</summary><p>No. Candidates open a private link and record their answers when it suits them.</p></details>
+      <details><summary>Which languages do voice rounds support?</summary><p>English today.</p></details>
+      <details><summary>Is there a coding test?</summary><p>Not at the moment. Engineering plans use a take-home assignment and a technical interview.</p></details>
+    </div>
+  </section>
+
+  <section class="closing band" id="contact">
+    <h2>Not sure which one fits? Tell us about the role.</h2>
+    <div class="actions"><a class="cta" data-contact="Pricing question" href="#contact">Book a demo</a></div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wordmark" aria-hidden="true"><i></i></div>
+  <p>HireVlo, by BlaiseLogic Technology Private Limited</p>
+  <nav aria-label="Footer"><a href="/">Home</a><span class="legal-links"><a href="/terms">Terms</a><a href="/privacy">Privacy</a></span><a href="/app">Sign in</a></nav>
+</footer>
+</body>
+</html>

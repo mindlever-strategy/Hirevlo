@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import html
 import re
 from contextlib import asynccontextmanager, suppress
 import json
@@ -10,9 +11,9 @@ from types import SimpleNamespace
 from typing import Annotated, Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
-from fastapi import Depends, FastAPI, Header, Request, Response
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.datastructures import UploadFile
@@ -20,7 +21,11 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from .deployment import deployment_from_env, staff_mfa_required
+from .admin import Admin
+from .team import Teams
+from .trials import DAY, REQUESTS_PER_CLIENT, Trials, forget_old_requests
+from .failures import describe
+from .deployment import deployment_from_env, is_hosted, legal_from_env, staff_mfa_required
 from .scanning import configured_upload_scanner, file_problem
 from .database import Database, WorkflowError, audit
 from .assessment import AudioAssessments, AssessmentQuestion, AssessmentSettings, InvalidAssessmentLink, MAX_AUDIO_BYTES, MAX_QUESTIONS, MIN_QUESTIONS
@@ -64,14 +69,28 @@ STATIC = PROJECT_ROOT / "frontend"
 ASSET_REFERENCE = re.compile(r'(/assets/[\w.-]+\.(?:js|css))"')
 
 
-def page(name, *, private=False):
-    """Serve a page whose script and style addresses carry a content hash, so no browser keeps a stale copy after an upgrade."""
+CONTACT_PLACEHOLDER = "demo@example.com"
+LEGAL_LINKS = re.compile(r'<span class="legal-links">.*?</span>', re.DOTALL)
+DRAFT_NOTE = re.compile(r'<p class="draft-note">.*?</p>', re.DOTALL)
+
+
+def page(name, *, private=False, contact=None, legal=None):
+    """Serve a page whose script and style addresses carry a content hash, so no browser keeps a stale copy after an upgrade.
+    Without ``legal`` its links to the terms and privacy pages are left out, because those pages aren't published."""
     def tagged(match):
         asset = STATIC / match.group(1).removeprefix("/assets/")
         version = hashlib.sha256(asset.read_bytes()).hexdigest()[:12] if asset.is_file() else "missing"
         return f'{match.group(1)}?v={version}"'
-    html = ASSET_REFERENCE.sub(tagged, (STATIC / name).read_text(encoding="utf-8"))
-    return HTMLResponse(html, headers={"Cache-Control": "no-store" if private else "no-cache"})
+    content = ASSET_REFERENCE.sub(tagged, (STATIC / name).read_text(encoding="utf-8"))
+    if contact:
+        content = content.replace(CONTACT_PLACEHOLDER, html.escape(contact))
+    if legal is None:
+        content = LEGAL_LINKS.sub("", content)
+    else:
+        content = content.replace("{{company_address}}", html.escape(legal.address)).replace("{{legal_date}}", legal.date)
+        if legal.approved:
+            content = DRAFT_NOTE.sub("", content)
+    return HTMLResponse(content, headers={"Cache-Control": "no-store" if private else "no-cache"})
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 Password = Annotated[str, StringConstraints(min_length=1, max_length=256)]
@@ -79,6 +98,8 @@ LIMIT_WINDOW_SECONDS = 15 * 60
 FAILED_SIGN_INS_PER_ACCOUNT = 5
 FAILED_SIGN_INS_PER_CLIENT = 20
 INVALID_LINKS_PER_CLIENT = 30
+LOOP_RETRY_SECONDS = 5             # a background loop that fails waits this long, then twice as long each time ...
+LOOP_RETRY_LIMIT = 5 * 60           # ... up to this
 
 
 class Command(BaseModel):
@@ -326,6 +347,68 @@ class BulkApproval(BaseModel):
     evidence_reviewed: bool = False
 
 
+Email = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
+
+
+class NewPerson(Command):
+    name: Text
+    email: Email
+
+
+class NewCustomer(NewPerson):
+    company: Text
+
+
+class CompanyName(Command):
+    name: Text
+
+
+class SignInSwitch(Command):
+    enabled: bool
+
+
+class OfferChange(Command):
+    offer: Literal["trial", "single", "small", "standard"]
+    base_cents: Annotated[int, Field(strict=True, ge=0)]
+    extra_cents: Annotated[int, Field(strict=True, ge=0)]
+    request_id: Text | None = None
+
+
+class UpgradeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    offer: Literal["single", "small", "standard"]
+
+
+class TeamInvite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Text
+    email: Email
+    role: Literal["hiring_manager", "recruiter"]
+
+
+class TrialRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Text
+    company: Text
+    email: Email
+
+
+class FreeCandidates(Command):
+    count: Annotated[int, Field(strict=True, ge=1, le=100)]
+
+
+class TeamRole(Command):
+    staff_id: Text
+    role: Literal["recruiter", "hiring_manager"]
+    remove: bool = False
+
+
+class SetupAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: Annotated[str, StringConstraints(min_length=12, max_length=256)]
+    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=6, max_length=10)]
+
+
 def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
                allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1"), generate_profiles: bool = True,
                parse_resumes: bool = True, screen_candidates: bool = True, run_agents: bool = True, email_provider=None,
@@ -351,12 +434,20 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
         require_staff_mfa = staff_mfa_required(public_origin)
     auth = StaffAuth(database, require_mfa=require_staff_mfa)
     workflow = Workflow(database)
+    admin = Admin(database)
+    # Shown on the public pages. A hosted site without it keeps them private instead of publishing a placeholder.
+    contact_email = mailbox(os.environ.get("INTERVIEW_CONTACT_EMAIL", "").strip()) or None
+    public_pages = contact_email is not None or not is_hosted(public_origin)
+    legal = legal_from_env(is_hosted(public_origin)) if public_pages else None
     intake = JobIntake(database)
     scanner = upload_scanner if upload_scanner is not None else configured_upload_scanner()
     resumes = ResumeIntake(database, scanner)
     screening = ScreeningReview(database)
     candidate_email = CandidateEmail(database)
     mail = email_provider if email_provider is not None else configured_email_provider(path.parent / "outbox")
+    trials = Trials(database, mail, public=legal is not None, contact=contact_email,
+                    terms_date=legal.date if legal and legal.approved else None)
+    teams = Teams(admin, mail)
     assessments = AudioAssessments(database, mail)
     identity = IdentityReviews(database)
     analysis = AssessmentAnalysis(database)
@@ -379,24 +470,27 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
     account_failures = failure_limiter(database, "sign_in_account", FAILED_SIGN_INS_PER_ACCOUNT, LIMIT_WINDOW_SECONDS)
     client_failures = failure_limiter(database, "sign_in_client", FAILED_SIGN_INS_PER_CLIENT, LIMIT_WINDOW_SECONDS)
     link_failures = failure_limiter(database, "invalid_links", INVALID_LINKS_PER_CLIENT, LIMIT_WINDOW_SECONDS)
+    trial_attempts = failure_limiter(database, "trial_requests", REQUESTS_PER_CLIENT, DAY)
     webhook_secret = email_webhook_secret if email_webhook_secret is not None else os.environ.get(
         "INTERVIEW_EMAIL_WEBHOOK_SECRET", "",
     )
 
-    async def process_work(worker):
-        while True:
-            worked = await run_in_threadpool(worker.run_once)
-            await asyncio.sleep(0 if worked else 0.5)
-
-    async def keep_running(loop, idle_seconds):
-        """For loops that only prepare or report: one bad pass is logged and the next one still runs."""
+    async def keep_running(name, step, idle_seconds, busy_seconds=0.1):
+        """Every background loop runs here. A pass that fails (a locked or restarting database, say) is logged and tried
+        again, because a loop that ends stays ended until the process restarts, and nothing else would show it."""
+        failures = 0
         while True:
             try:
-                worked = await run_in_threadpool(loop.run_once)
-            except Exception:
-                logging.getLogger(__name__).exception("%s failed; it will run again", type(loop).__name__)
-                worked = False
-            await asyncio.sleep(0.1 if worked else idle_seconds)
+                pause = busy_seconds if await run_in_threadpool(step) else idle_seconds
+                failures = 0
+            except Exception as error:
+                pause = min(LOOP_RETRY_SECONDS * 2 ** min(failures, 10), LOOP_RETRY_LIMIT)
+                failures += 1
+                logging.getLogger(__name__).error("Background loop %s failed; trying again in %s seconds: %s", name, pause, describe(error))
+            await asyncio.sleep(pause)
+
+    def process_work(name, worker):
+        return keep_running(name, worker.run_once, 0.5, 0)
 
     @asynccontextmanager
     async def lifespan(_):
@@ -406,7 +500,7 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
             return
         worker_tasks = []
         if generate_profiles:
-            worker_tasks.append(asyncio.create_task(process_work(DraftWorker(database, configured_generator()))))
+            worker_tasks.append(asyncio.create_task(process_work("job drafts", DraftWorker(database, configured_generator()))))
         handlers = {}
         if parse_resumes:
             model_reader = configured_resume_reader()
@@ -419,41 +513,38 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
                 "screening_review", screening_result=run_screening(database, work, evaluator),
             )
             # Its own worker: an agent run takes tens of seconds and must not hold up resume parsing or email.
-            worker_tasks.append(asyncio.create_task(process_work(Worker(database, {"agent_run": agent_run_handler(database)}))))
+            worker_tasks.append(asyncio.create_task(process_work("screening agent", Worker(database, {"agent_run": agent_run_handler(database)}))))
         if run_agents:
-            worker_tasks.append(asyncio.create_task(process_work(Worker(database, {"agent_task": agent_task_handler(database)}))))
-            worker_tasks.append(asyncio.create_task(keep_running(OpeningAgentWorker(database), 2)))
+            worker_tasks.append(asyncio.create_task(process_work("candidate agents", Worker(database, {"agent_task": agent_task_handler(database)}))))
+            worker_tasks.append(asyncio.create_task(keep_running("opening agents", OpeningAgentWorker(database).run_once, 2)))
         if dispatch_email and mail is not None:
             handlers["candidate_email"] = lambda work: WorkResult(provider_reference=mail.send(work))
         if handlers:
-            worker_tasks.append(asyncio.create_task(process_work(Worker(database, handlers))))
+            worker_tasks.append(asyncio.create_task(process_work("resumes, screening and email", Worker(database, handlers))))
         if assessment_processing:
-            worker_tasks.append(asyncio.create_task(process_work(AssessmentWorker(database, transcriber, answer_evaluator))))
+            worker_tasks.append(asyncio.create_task(process_work("voice answers", AssessmentWorker(database, transcriber, answer_evaluator))))
         if run_agents and any(switch != "off" for switch in agent_switches().values()):
-            worker_tasks.append(asyncio.create_task(keep_running(Orchestrator(database), 2)))
+            worker_tasks.append(asyncio.create_task(keep_running("orchestrator", Orchestrator(database).run_once, 2)))
         reporter = configured_reporter(database)
         if reporter is not None:
-            worker_tasks.append(asyncio.create_task(keep_running(reporter, 10)))
-        async def expire_images():
-            while True:
-                await run_in_threadpool(expire_identity_images, database)
-                await asyncio.sleep(60 * 60)
-        worker_tasks.append(asyncio.create_task(expire_images()))
+            worker_tasks.append(asyncio.create_task(keep_running("usage reports", reporter.run_once, 10)))
+
+        # These return nothing, so each waits its full interval between passes.
+        def expire_images():
+            expire_identity_images(database)
+
+        def forget_requests():
+            forget_old_requests(database)
+
         def release_expired_holds():
             with database.connect(write=True) as connection:
                 expire_holds(connection)
 
-        async def release_holds():
-            while True:
-                await run_in_threadpool(release_expired_holds)
-                await asyncio.sleep(60)
-        worker_tasks.append(asyncio.create_task(release_holds()))
+        worker_tasks.append(asyncio.create_task(keep_running("identity image expiry", expire_images, 60 * 60)))
+        worker_tasks.append(asyncio.create_task(keep_running("trial request expiry", forget_requests, 60 * 60)))
+        worker_tasks.append(asyncio.create_task(keep_running("interview hold expiry", release_expired_holds, 60)))
         if getattr(mail, "polling_enabled", False):
-            async def consume_email_events():
-                while True:
-                    worked = await run_in_threadpool(mail.poll, database)
-                    await asyncio.sleep(0.1 if worked else 1.0)
-            worker_tasks.append(asyncio.create_task(consume_email_events()))
+            worker_tasks.append(asyncio.create_task(keep_running("email events", lambda: mail.poll(database), 1.0)))
         try:
             yield
         finally:
@@ -502,6 +593,15 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
 
     Staff = Annotated[dict, Depends(current_staff)]
 
+    def current_owner(request: Request):
+        return auth.session_owner(request.cookies.get(SESSION_COOKIE))
+
+    Owner = Annotated[dict, Depends(current_owner)]
+
+    def set_session(response: Response, token: str):
+        response.set_cookie(SESSION_COOKIE, token, httponly=True, secure=secure_cookie,
+                            samesite="strict", max_age=SESSION_SECONDS)
+
     def client_address(request: Request):
         return request.client.host if request.client else "unknown"
 
@@ -519,12 +619,197 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
     # Route annotations below evaluate this local dependency alias when routes are defined.
 
     @app.get("/")
-    def index():
+    def home(request: Request):
+        """The landing page. Signed-in people go to their workspace; the browser keeps an old bookmark's #opening."""
+        try:
+            workspace = "/admin" if current_staff(request)["is_owner"] else "/app"
+        except WorkflowError:
+            workspace = None if public_pages else "/app"
+        if workspace:
+            return RedirectResponse(workspace, status_code=303, headers={"Cache-Control": "no-store"})
+        # Not cached: the same address answers differently once someone signs in.
+        return page("landing.html", private=True, contact=contact_email, legal=legal)
+
+    @app.get("/home")
+    def landing_page():
+        """Where the logo on the public pages leads: always the landing page, signed in or not."""
+        if not public_pages:
+            return RedirectResponse("/app", status_code=303, headers={"Cache-Control": "no-store"})
+        return page("landing.html", contact=contact_email, legal=legal)
+
+    @app.get("/pricing")
+    def pricing_page():
+        if not public_pages:
+            return RedirectResponse("/app", status_code=303, headers={"Cache-Control": "no-store"})
+        return page("pricing.html", contact=contact_email, legal=legal)
+
+    @app.get("/terms")
+    def terms_page():
+        return legal_page("terms.html")
+
+    @app.get("/privacy")
+    def privacy_page():
+        return legal_page("privacy.html")
+
+    def legal_page(name):
+        if legal is None:
+            raise WorkflowError(404, "This page isn't published yet.")
+        return page(name, contact=contact_email, legal=legal)
+
+    @app.get("/app")
+    def workspace_page():
         return page("index.html")
+
+    @app.get("/admin")
+    def admin_page():
+        return page("admin.html")
+
+    @app.get("/setup/{token}")
+    def setup_page(token: str):
+        return page("setup.html", private=True)
+
+    @app.get("/api/setup/{token}")
+    def setup_state(token: str, request: Request):
+        return candidate_link(request, admin.setup, token)
+
+    @app.post("/api/setup/{token}")
+    def setup_account(token: str, body: SetupAccount, request: Request, response: Response):
+        session = candidate_link(request, admin.finish_setup, token, body.password, body.code)
+        auth.sign_out(request.cookies.get(SESSION_COOKIE))
+        set_session(response, session)
+        return {"signed_in": True}
+
+    def site_address(request: Request):
+        return (public_origin or str(request.base_url)).rstrip("/")
+
+    @app.get("/trial")
+    def trial_page():
+        if not public_pages:
+            return RedirectResponse("/app", status_code=303, headers={"Cache-Control": "no-store"})
+        return page("trial.html", contact=contact_email, legal=legal)
+
+    @app.get("/trial/{token}")
+    def trial_setup_page(token: str):
+        return page("setup.html", private=True)
+
+    @app.get("/api/trial")
+    def trial_state():
+        return {"available": trials.available()}
+
+    @app.post("/api/trial")
+    def ask_for_trial(body: TrialRequest, request: Request):
+        client = client_address(request)
+        wait = trial_attempts.retry_after(client)
+        if wait:
+            raise WorkflowError(429, "Several trials were asked for from this network today. Try again tomorrow, or contact us.",
+                                headers={"Retry-After": str(wait)})
+        try:
+            result = trials.request(body.name, body.company, body.email, site_address(request))
+        except WorkflowError as error:
+            if error.status == 502:
+                trial_attempts.record(client)
+            raise
+        trial_attempts.record(client)            # only what reached the email provider counts, so a typing mistake costs nothing
+        return result
+
+    @app.get("/api/trial/{token}")
+    def trial_setup(token: str, request: Request):
+        return candidate_link(request, trials.setup, token)
+
+    @app.post("/api/trial/{token}")
+    def finish_trial(token: str, body: SetupAccount, request: Request, response: Response):
+        session = candidate_link(request, trials.finish, token, body.password, body.code)
+        auth.sign_out(request.cookies.get(SESSION_COOKIE))
+        set_session(response, session)
+        return {"signed_in": True}
+
+    @app.post("/api/openings/{opening_id}/upgrade-request", status_code=201)
+    def ask_for_upgrade(opening_id: str, body: UpgradeRequest, staff: Staff):
+        admin.request_upgrade(staff["id"], opening_id, body.offer)
+        return {"requested": True}
+
+    @app.post("/api/openings/{opening_id}/upgrade-request/cancel")
+    def cancel_upgrade(opening_id: str, staff: Staff):
+        admin.cancel_upgrade(staff["id"], opening_id)
+        return {"cancelled": True}
+
+    @app.post("/api/openings/{opening_id}/team", status_code=201)
+    def invite_teammate(opening_id: str, body: TeamInvite, staff: Staff, request: Request):
+        return teams.invite(staff["id"], opening_id, body.name, body.email, body.role, site_address(request))
+
+    @app.post("/api/openings/{opening_id}/team/{staff_id}/invite")
+    def invite_teammate_again(opening_id: str, staff_id: str, staff: Staff, request: Request):
+        return teams.invite_again(staff["id"], opening_id, staff_id, site_address(request))
+
+    def with_address(result, request: Request):
+        """Turn a new setup link's path into the full address the owner can copy."""
+        link = result["link"]
+        address = site_address(request) + link["path"]
+        return result | {"link": {key: value for key, value in link.items() if key != "path"} | {"url": address}}
+
+    @app.get("/api/admin/customers")
+    def admin_customers(owner: Owner):
+        return admin.customers()
+
+    @app.get("/api/admin/log")
+    def admin_log(owner: Owner, customer: str | None = None, before: Annotated[int | None, Query(ge=1)] = None):
+        return admin.log(customer, before)
+
+    @app.post("/api/admin/customers", status_code=201)
+    def admin_add_customer(body: NewCustomer, owner: Owner, request: Request):
+        return with_address(admin.add_customer(owner["id"], body.company, body.name, body.email, body.justification), request)
+
+    @app.post("/api/admin/customers/{customer_id}/people", status_code=201)
+    def admin_add_person(customer_id: str, body: NewPerson, owner: Owner, request: Request):
+        return with_address(admin.add_person(owner["id"], customer_id, body.name, body.email, body.justification), request)
+
+    @app.post("/api/admin/customers/{customer_id}/rename")
+    def admin_rename(customer_id: str, body: CompanyName, owner: Owner):
+        return admin.rename(owner["id"], customer_id, body.name, body.justification)
+
+    @app.post("/api/admin/customers/{customer_id}/suspend")
+    def admin_suspend(customer_id: str, body: Command, owner: Owner):
+        return admin.suspend(owner["id"], customer_id, body.justification)
+
+    @app.post("/api/admin/customers/{customer_id}/restore")
+    def admin_restore(customer_id: str, body: Command, owner: Owner):
+        return admin.restore(owner["id"], customer_id, body.justification)
+
+    @app.post("/api/admin/people/{staff_id}/sign-in")
+    def admin_sign_in(staff_id: str, body: SignInSwitch, owner: Owner):
+        return admin.set_sign_in(owner["id"], staff_id, body.enabled, body.justification)
+
+    @app.post("/api/admin/people/{staff_id}/setup-link", status_code=201)
+    def admin_setup_link(staff_id: str, body: Command, owner: Owner, request: Request):
+        return with_address(admin.new_setup_link(owner["id"], staff_id, body.justification), request)
+
+    @app.post("/api/admin/openings/{opening_id}/offer")
+    def admin_offer(opening_id: str, body: OfferChange, owner: Owner):
+        return admin.set_offer(owner["id"], opening_id, body.offer, body.base_cents, body.extra_cents, body.justification, body.request_id)
+
+    @app.post("/api/admin/upgrade-requests/{request_id}/decline")
+    def admin_decline(request_id: str, body: Command, owner: Owner):
+        return admin.decline_upgrade(owner["id"], request_id, body.justification)
+
+    @app.post("/api/admin/openings/{opening_id}/free-candidates")
+    def admin_free(opening_id: str, body: FreeCandidates, owner: Owner):
+        return admin.add_free(owner["id"], opening_id, body.count, body.justification)
+
+    @app.post("/api/admin/openings/{opening_id}/pause")
+    def admin_pause(opening_id: str, body: Command, owner: Owner):
+        return admin.pause_opening(owner["id"], opening_id, body.justification)
+
+    @app.post("/api/admin/openings/{opening_id}/resume")
+    def admin_resume(opening_id: str, body: Command, owner: Owner):
+        return admin.resume_opening(owner["id"], opening_id, body.justification)
+
+    @app.post("/api/admin/openings/{opening_id}/roles")
+    def admin_role(opening_id: str, body: TeamRole, owner: Owner):
+        return admin.change_role(owner["id"], opening_id, body.staff_id, body.role, body.remove, body.justification)
 
     @app.get("/assessment/{token}")
     def candidate_assessment_page(token: str):
-        return page("candidate.html", private=True)
+        return page("candidate.html", private=True, legal=legal)
 
     def browser(request: Request):
         return request.cookies.get(BROWSER_COOKIE)
@@ -592,7 +877,7 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
 
     @app.get("/book/{token}")
     def candidate_booking_page(token: str):
-        return page("book.html", private=True)
+        return page("book.html", private=True, legal=legal)
 
     @app.get("/api/book/{token}")
     def candidate_booking(token: str, request: Request):
@@ -609,7 +894,7 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
 
     @app.get("/round/{token}")
     def candidate_round_page(token: str):
-        return page("round.html", private=True)
+        return page("round.html", private=True, legal=legal)
 
     @app.get("/api/round/{token}")
     def candidate_round(token: str, request: Request):
@@ -643,7 +928,7 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
 
     @app.get("/status/{token}")
     def status_page(token: str):
-        return page("status.html", private=True)
+        return page("status.html", private=True, legal=legal)
 
     @app.get("/api/status/{token}")
     def candidate_status(token: str, request: Request):
@@ -704,9 +989,8 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
             raise
         account_failures.clear(account)
         auth.sign_out(request.cookies.get(SESSION_COOKIE))
-        response.set_cookie(SESSION_COOKIE, token, httponly=True, secure=secure_cookie,
-                            samesite="strict", max_age=SESSION_SECONDS)
-        return {"username": credentials.username}
+        set_session(response, token)
+        return {"username": credentials.username} | {"is_owner": auth.session_staff(token)["is_owner"]}
 
     @app.get("/api/session")
     def session(staff: Staff):
@@ -1208,8 +1492,8 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
                                          body.resolution, body.justification)
 
     @app.get("/api/openings/{opening_id}/audit")
-    def history(opening_id: str, staff: Staff):
-        return workflow.history(staff["id"], opening_id)
+    def history(opening_id: str, staff: Staff, before: Annotated[int | None, Query(ge=1)] = None):
+        return workflow.history(staff["id"], opening_id, before)
 
     @app.post("/api/openings/{opening_id}/tasks/{task_id}/retry")
     def retry(opening_id: str, task_id: str, body: Command, staff: Staff):

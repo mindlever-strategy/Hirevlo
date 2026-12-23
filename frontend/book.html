@@ -4,8 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f7fb">
-  <title>BlaiseLogic · Interview booking</title>
+  <title>HireVlo · Interview booking</title>
+  <link rel="icon" type="image/png" href="/assets/hirevlo-mark.png">
+  <script src="/assets/theme.js"></script>
   <link rel="stylesheet" href="/assets/tokens.css">
+  <link rel="stylesheet" href="/assets/theme.css">
   <link rel="stylesheet" href="/assets/style.css">
   <link rel="stylesheet" href="/assets/candidate.css">
   <script src="/assets/ui.js" defer></script>
@@ -14,14 +17,15 @@
 </head>
 <body class="candidate-portal">
   <header class="portal-header">
-    <div class="portal-brand"><span class="brand-mark" aria-hidden="true">B</span><span>BlaiseLogic<small>Interview booking</small></span></div>
+    <div class="portal-brand"><img class="brand-logo light-only" src="/assets/hirevlo-light.png" width="720" height="180" alt="HireVlo"><img class="brand-logo dark-only" src="/assets/hirevlo-dark.png" width="720" height="180" alt="HireVlo"><small>Interview booking</small></div>
+    <button class="theme-toggle" type="button"><span class="light-only"><span aria-hidden="true">☾</span> <span class="theme-name">Dark mode</span></span><span class="dark-only"><span aria-hidden="true">☀</span> <span class="theme-name">Light mode</span></span></button>
     <span class="portal-private"><span class="status-dot"></span> Secure link</span>
   </header>
   <main class="portal-main">
     <div id="portal-steps" aria-label="Booking"></div>
     <div id="portal-error" role="alert" hidden></div>
     <div id="portal-content" aria-live="polite"><p class="portal-loading">Opening your booking page…</p></div>
-    <footer class="portal-footer">BlaiseLogic · Your responses are saved for the recruiting team.</footer>
+    <footer class="portal-footer">HireVlo · Your responses are saved for the recruiting team. <span class="legal-links"><a href="/privacy" target="_blank" rel="noopener">Privacy notice</a></span></footer>
   </main>
 </body>
 </html>

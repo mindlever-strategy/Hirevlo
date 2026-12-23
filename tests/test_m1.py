@@ -237,6 +237,10 @@ def test_ac_1_3_worker_restart_status_audit_and_concurrent_updates(environment):
         stages = [event for event in events if event["action"] == "application.stage"]
         assert [event["updated_value"]["stage"] for event in stages].count("parse_review") == 1
         assert any(event["action"] == "task.queued" and "lease expired" in event["justification"] for event in events)
+        # Older history: `before` returns the events that came just before that one, and stays inside the opening.
+        assert recruiter.get(base + f"/audit?before={events[2]['id']}").json() == events[3:]
+        assert recruiter.get(base + f"/audit?before={events[-1]['id']}").json() == []
+        assert recruiter.get(base + "/audit?before=0").status_code == 422
         pauses = [event for event in events if event["action"] == "opening.pause"]
         assert len(pauses) == 1
         pause = pauses[0]

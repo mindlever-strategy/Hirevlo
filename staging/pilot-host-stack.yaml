@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Limited-pilot host for the Interview Management System: one EC2 instance (Amazon Linux 2023, arm64) running
-  Caddy, the API and one worker, an encrypted data volume for /var/lib/ims (SQLite database and every uploaded file),
-  an encrypted backup bucket and a least-privilege instance role. No SSH: administer with SSM Session Manager.
+  Caddy, the API and one worker, a private PostgreSQL database (RDS) with point-in-time backups, an encrypted bucket for
+  uploaded files, a bucket for the erasure log and a least-privilege instance role. No SSH: administer with SSM Session Manager.
   See "staging/Pilot Host Guide.md".
 
 Metadata:
@@ -11,12 +11,14 @@ Metadata:
       - Label: {default: Address}
         Parameters: [DomainName, AcmeEmail, AllowedHttpsCidr]
       - Label: {default: Network and instance}
-        Parameters: [VpcId, SubnetId, InstanceType, AmiParameter, PinnedAmiId, RootVolumeSize, DataVolumeSize]
+        Parameters: [VpcId, SubnetId, InstanceType, AmiParameter, PinnedAmiId, RootVolumeSize]
+      - Label: {default: Database}
+        Parameters: [DatabaseSubnetIds, DatabaseInstanceClass, DatabaseStorage, DatabaseMultiAZ, DatabaseDeletionProtection]
       - Label: {default: Services the app calls}
         Parameters: [BedrockModelIds, BedrockInferenceProfileIds, SesIdentity, SesConfigurationSet, SesEventQueueArn,
                      SesInboundBucket, TranscribeBucket]
       - Label: {default: Backups}
-        Parameters: [BackupRetentionDays]
+        Parameters: [BackupRetentionDays, ErasureLogRetentionDays]
       - Label: {default: Source code}
         Parameters: [SourceRepositoryUrl, SourceRef]
 
@@ -41,7 +43,7 @@ Parameters:
     Description: VPC of the subnet below.
   SubnetId:
     Type: AWS::EC2::Subnet::Id
-    Description: A public subnet (route to an internet gateway). The data volume is created in its Availability Zone.
+    Description: A public subnet (route to an internet gateway) for the instance.
   InstanceType:
     Type: String
     Default: t4g.small
@@ -56,7 +58,7 @@ Parameters:
     Default: ''
     Description: >-
       Leave blank on create. On every later update pass the ImageId output here, so a newer Amazon Linux image never
-      replaces the instance (a replacement would fail to re-attach the data volume).
+      replaces the instance (a replacement would lose the settings in /etc/ims/ims.env).
     AllowedPattern: '^$|^ami-[0-9a-f]{8,17}$'
   RootVolumeSize:
     Type: Number
@@ -64,12 +66,32 @@ Parameters:
     MinValue: 12
     MaxValue: 100
     Description: GiB for the operating system, the code, the virtual environment, ClamAV signatures and swap.
-  DataVolumeSize:
+  DatabaseSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: >-
+      Two or more subnets of the same VPC in different Availability Zones. The database gets no public address and only
+      accepts connections from the host, so the default VPC's subnets are fine.
+  DatabaseInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+    AllowedValues: [db.t4g.micro, db.t4g.small, db.t4g.medium]
+    Description: db.t4g.micro (1 GiB) fits the first customers; resize later with a few minutes of downtime.
+  DatabaseStorage:
     Type: Number
     Default: 20
-    MinValue: 8
-    MaxValue: 500
-    Description: GiB for /var/lib/ims (the SQLite database, which holds every uploaded file, and agent checkpoints).
+    MinValue: 20
+    MaxValue: 100
+    Description: GiB to start with; grows by itself up to 100. Uploaded files are not stored here.
+  DatabaseMultiAZ:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: A standby in a second Availability Zone that takes over by itself. About doubles the database cost.
+  DatabaseDeletionProtection:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Keep true. Set false only right before deleting the stack; a final snapshot is still taken.
   BedrockModelIds:
     Type: CommaDelimitedList
     Description: >-
@@ -109,8 +131,16 @@ Parameters:
     Type: Number
     Default: 30
     MinValue: 7
-    MaxValue: 365
-    Description: Days a backup object (and any overwritten version) is kept before S3 deletes it.
+    MaxValue: 35
+    Description: Days the database can be restored to, and days a deleted or replaced uploaded file stays recoverable.
+  ErasureLogRetentionDays:
+    Type: Number
+    Default: 180
+    MinValue: 60
+    MaxValue: 3650
+    Description: >-
+      Days an erasure-log entry (application ids and a time only) is kept. Must be longer than any backup or manual
+      database snapshot, so a restore can always erase the same candidates again.
   SourceRepositoryUrl:
     Type: String
     Default: ''
@@ -132,14 +162,14 @@ Conditions:
   HasTranscribeBucket: !Not [!Equals [!Ref TranscribeBucket, '']]
 
 Resources:
-  # One customer-managed key for the root disk, the data volume and the backup bucket. Kept if the stack is deleted,
+  # One customer-managed key for the root disk, the database, its password and both buckets. Kept if the stack is deleted,
   # so snapshots and backups stay readable.
   DataKey:
     Type: AWS::KMS::Key
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      Description: !Sub 'IMS pilot host (${AWS::StackName}): EBS volumes and backups'
+      Description: !Sub 'IMS pilot host (${AWS::StackName}): disk, database, files and backups'
       EnableKeyRotation: true
       KeyPolicy:
         Version: '2012-10-17'
@@ -156,6 +186,76 @@ Resources:
       AliasName: !Sub 'alias/${AWS::StackName}-data'
       TargetKeyId: !Ref DataKey
 
+  # Resumes, recordings, identity photos and take-home work (INTERVIEW_BLOB_STORE). Versioned: a file the app deletes
+  # stays recoverable for BackupRetentionDays, like the database rows that pointed at it.
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt DataKey.Arn
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireDeletedFiles
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: !Ref BackupRetentionDays
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 2
+          - Id: RemoveExpiredDeleteMarkers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
+  FilesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FilesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt FilesBucket.Arn
+              - !Sub '${FilesBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+          - Sid: DenyOtherEncryptionKeys
+            Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${FilesBucket.Arn}/*'
+            Condition:
+              StringNotEqualsIfExists:
+                s3:x-amz-server-side-encryption-aws-kms-key-id: !GetAtt DataKey.Arn
+          - Sid: DenyOtherEncryptionTypes
+            Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${FilesBucket.Arn}/*'
+            Condition:
+              StringNotEqualsIfExists:
+                s3:x-amz-server-side-encryption: aws:kms
+
+  # The erasure log (INTERVIEW_BACKUP_URL). It sits outside the database, so a restored database can have the same
+  # candidates erased again. The database's own backups are made by RDS.
   BackupBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -179,11 +279,11 @@ Resources:
         Status: Enabled
       LifecycleConfiguration:
         Rules:
-          - Id: ExpireBackups
+          - Id: ExpireErasureLog
             Status: Enabled
-            ExpirationInDays: !Ref BackupRetentionDays
+            ExpirationInDays: !Ref ErasureLogRetentionDays
             NoncurrentVersionExpiration:
-              NoncurrentDays: !Ref BackupRetentionDays
+              NoncurrentDays: 30
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 2
           - Id: RemoveExpiredDeleteMarkers
@@ -250,6 +350,79 @@ Resources:
           FromPort: 80
           ToPort: 80
           CidrIp: 0.0.0.0/0
+        - Description: The database
+          IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          DestinationSecurityGroupId: !Ref DatabaseSecurityGroup
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: IMS database - PostgreSQL from the pilot host only
+      VpcId: !Ref VpcId
+      # Replaces the default allow-all rule: the database starts no connections of its own.
+      SecurityGroupEgress:
+        - Description: Nothing
+          IpProtocol: '-1'
+          CidrIp: 127.0.0.1/32
+  DatabaseFromHost:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      Description: PostgreSQL from the pilot host
+      GroupId: !Ref DatabaseSecurityGroup
+      SourceSecurityGroupId: !Ref HostSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: !Sub 'IMS database (${AWS::StackName})'
+      SubnetIds: !Ref DatabaseSubnetIds
+  # The owner login, used only while deploying (interview_mvp.prepare_database). The services get a lesser login.
+  DatabaseSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: !Sub 'IMS database owner (${AWS::StackName})'
+      KmsKeyId: !GetAtt DataKey.Arn
+      GenerateSecretString:
+        SecretStringTemplate: '{"username": "ims_owner"}'
+        GenerateStringKey: password
+        PasswordLength: 40
+        ExcludePunctuation: true
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: '16'
+      AutoMinorVersionUpgrade: true
+      DBInstanceClass: !Ref DatabaseInstanceClass
+      DBName: ims
+      Port: '5432'
+      MasterUsername: ims_owner
+      MasterUserPassword: !Sub '{{resolve:secretsmanager:${DatabaseSecret}:SecretString:password}}'
+      StorageType: gp3
+      AllocatedStorage: !Ref DatabaseStorage
+      MaxAllocatedStorage: 100
+      StorageEncrypted: true
+      KmsKeyId: !GetAtt DataKey.Arn
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups:
+        - !Ref DatabaseSecurityGroup
+      PubliclyAccessible: false
+      MultiAZ: !Ref DatabaseMultiAZ
+      BackupRetentionPeriod: !Ref BackupRetentionDays
+      PreferredBackupWindow: 20:30-21:00
+      PreferredMaintenanceWindow: sat:21:30-sat:22:30
+      CopyTagsToSnapshot: true
+      DeletionProtection: !Ref DatabaseDeletionProtection
+      Tags:
+        - Key: Name
+          Value: !Sub '${AWS::StackName}-database'
 
   InstanceRole:
     Type: AWS::IAM::Role
@@ -326,16 +499,32 @@ Resources:
                     - s3:DeleteObject
                   Resource: !Sub 'arn:${AWS::Partition}:s3:::${SesInboundBucket}/inbound/*'
                 - !Ref AWS::NoValue
-        - PolicyName: backups
+        - PolicyName: data
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Sid: ListBackups
+              - Sid: ReadTheDatabaseLogin
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref DatabaseSecret
+              # Listing lets S3 answer "no such object" instead of "access denied".
+              - Sid: ListBuckets
                 Effect: Allow
                 Action: s3:ListBucket
-                Resource: !GetAtt BackupBucket.Arn
-              # No delete: a compromised host cannot remove earlier backups; the lifecycle rule expires them.
-              - Sid: WriteAndReadBackups
+                Resource:
+                  - !GetAtt FilesBucket.Arn
+                  - !GetAtt BackupBucket.Arn
+              # Deleting hides a file; only the lifecycle rule removes the old version for good.
+              - Sid: StoreUploadedFiles
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:DeleteObject
+                Resource: !Sub '${FilesBucket.Arn}/*'
+              # No delete: a compromised host cannot remove erasure-log entries. It has no RDS rights at all, so it
+              # cannot remove database backups either.
+              - Sid: WriteAndReadTheErasureLog
                 Effect: Allow
                 Action:
                   - s3:PutObject
@@ -419,7 +608,12 @@ Resources:
           IMS_GIT_URL=${SourceRepositoryUrl}
           IMS_GIT_REF=${SourceRef}
           IMS_BACKUP_BUCKET=${BackupBucket}
-          IMS_BACKUP_KMS_KEY=${DataKey.Arn}
+          IMS_FILES_BUCKET=${FilesBucket}
+          IMS_DATA_KEY=${DataKey.Arn}
+          IMS_DB_HOST=${Database.Endpoint.Address}
+          IMS_DB_PORT=${Database.Endpoint.Port}
+          IMS_DB_NAME=ims
+          IMS_DB_SECRET=${DatabaseSecret}
           IMS_TRANSCRIBE_BUCKET=${TranscribeBucket}
           IMS_AWS_REGION=${AWS::Region}
           EOF
@@ -435,28 +629,6 @@ Resources:
             echo "No SourceRepositoryUrl: copy the app to /opt/ims/app and run staging/pilot-host/bootstrap.sh as root."
           fi
 
-  DataVolume:
-    Type: AWS::EC2::Volume
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
-    Properties:
-      AvailabilityZone: !GetAtt Host.AvailabilityZone
-      VolumeType: gp3
-      Size: !Ref DataVolumeSize
-      Encrypted: true
-      KmsKeyId: !GetAtt DataKey.Arn
-      Tags:
-        - Key: Name
-          Value: !Sub '${AWS::StackName}-data'
-        - Key: ims:mount
-          Value: /var/lib/ims
-  DataVolumeAttachment:
-    Type: AWS::EC2::VolumeAttachment
-    Properties:
-      InstanceId: !Ref Host
-      VolumeId: !Ref DataVolume
-      Device: /dev/sdf
-
   ElasticIp:
     Type: AWS::EC2::EIP
     Properties:
@@ -466,7 +638,7 @@ Resources:
         - Key: Name
           Value: !Sub '${AWS::StackName}-ip'
 
-  # Moves the instance to healthy hardware (same id, volumes and address) when AWS reports a host failure.
+  # Moves the instance to healthy hardware (same id, disk and address) when AWS reports a host failure.
   RecoverOnHostFailure:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -494,14 +666,26 @@ Outputs:
   ImageId:
     Description: The image the instance runs. Pass it as PinnedAmiId on every stack update.
     Value: !If [UsePinnedAmi, !Ref PinnedAmiId, !Ref AmiParameter]
+  DatabaseId:
+    Description: The RDS instance, for snapshots and point-in-time restores.
+    Value: !Ref Database
+  DatabaseEndpoint:
+    Description: The database's private address (reachable from the host only).
+    Value: !GetAtt Database.Endpoint.Address
+  DatabaseSubnetGroup:
+    Description: Pass to restore-db-instance-to-point-in-time.
+    Value: !Ref DatabaseSubnets
+  DatabaseSecurityGroupId:
+    Description: Pass to restore-db-instance-to-point-in-time.
+    Value: !Ref DatabaseSecurityGroup
+  FilesBucketName:
+    Description: Uploaded files (encrypted, versioned, retained if the stack is deleted).
+    Value: !Ref FilesBucket
   BackupBucketName:
-    Description: Encrypted, versioned backup bucket (the instance can put, get and list, not delete).
+    Description: The erasure log (encrypted; the instance can put, get and list, not delete).
     Value: !Ref BackupBucket
-  DataVolumeId:
-    Description: The /var/lib/ims volume (retained if the stack is deleted).
-    Value: !Ref DataVolume
   DataKeyArn:
-    Description: KMS key for the volumes and backups (retained if the stack is deleted).
+    Description: KMS key for the disk, database, files and erasure log (retained if the stack is deleted).
     Value: !GetAtt DataKey.Arn
   PublicOrigin:
     Description: INTERVIEW_PUBLIC_ORIGIN for /etc/ims/ims.env.

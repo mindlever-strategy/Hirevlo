@@ -82,7 +82,7 @@ class Interviewers:
             check_opening_state(opening, {"draft", "active", "paused"})
             round_ = one(connection, "SELECT * FROM hiring_rounds WHERE id=? AND plan_id=? AND kind='live_interview'",
                          (round_id, opening["active_plan_id"]))
-            staff = one(connection, "SELECT * FROM staff WHERE username=? COLLATE NOCASE", (username,))
+            staff = one(connection, "SELECT * FROM staff WHERE username=? COLLATE NOCASE AND customer_id=?", (username, opening["customer_id"]))
             if connection.execute("SELECT 1 FROM interview_slots WHERE round_id=? AND cancelled_at IS NULL", (round_id,)).fetchone():
                 raise WorkflowError(409, "Resolve the offered times before changing the interview panel.")
             if remove:

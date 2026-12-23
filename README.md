@@ -103,6 +103,7 @@ SQLite remains the default. To run on PostgreSQL, store files in S3, run separat
 
 ```powershell
 & .\.venv\Scripts\python.exe -m pytest -q tests
+& .\.venv\Scripts\python.exe tools\run_tests.py sqlite      # the same tests in parallel; or postgres, or both
 ```
 
 | Criterion | Coverage |

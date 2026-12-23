@@ -21,18 +21,18 @@ TIME_LITERAL = re.compile(r"(?<![\w.-])\d*\.?\d+m?s\b")
 
 # Text that must stay readable: (text token, surface token). Minimum contrast is WCAG AA for body text.
 TEXT_ON_SURFACE = [
-    ("n-900", "white"), ("n-900", "n-50"), ("n-900", "b-50"),
-    ("n-700", "white"), ("n-700", "b-50"),
-    ("n-600", "white"), ("n-600", "n-50"), ("n-600", "b-50"), ("n-600", "n-100"),
-    ("n-500", "white"), ("n-500", "n-25"), ("n-500", "n-50"), ("n-500", "n-100"), ("n-500", "b-50"), ("n-500", "b-100"),
-    ("b-600", "white"), ("b-600", "b-50"), ("b-600", "b-100"),
-    ("b-700", "white"), ("b-700", "b-50"), ("b-700", "b-100"),
+    ("n-900", "surface"), ("n-900", "n-50"), ("n-900", "b-50"),
+    ("n-700", "surface"), ("n-700", "b-50"),
+    ("n-600", "surface"), ("n-600", "n-50"), ("n-600", "b-50"), ("n-600", "n-100"),
+    ("n-500", "surface"), ("n-500", "n-25"), ("n-500", "n-50"), ("n-500", "n-100"), ("n-500", "b-50"), ("n-500", "b-100"),
+    ("b-600", "surface"), ("b-600", "b-50"), ("b-600", "b-100"),
+    ("b-700", "surface"), ("b-700", "b-50"), ("b-700", "b-100"),
     ("b-900", "b-50"), ("b-900", "b-100"),
-    ("white", "b-600"), ("white", "b-800"), ("white", "b-500"), ("white", "b-950"),
+    ("white", "fill"), ("white", "fill-hover"), ("white", "fill-bright"), ("white", "band"), ("white", "selected"),
     ("ok-700", "ok-50"), ("ok-700", "ok-100"), ("warn-700", "warn-50"), ("warn-700", "warn-100"),
-    ("bad-700", "bad-50"), ("bad-700", "bad-100"), ("bad-700", "white"),
+    ("bad-700", "bad-50"), ("bad-700", "bad-100"), ("bad-700", "surface"),
     ("night-text", "night-900"), ("night-text", "night-700"), ("night-muted", "night-900"), ("white", "night-700"),
-    ("on-brand-muted", "b-800"), ("on-brand-muted", "b-950"),
+    ("on-brand-muted", "fill"), ("on-brand-muted", "band"),
 ]
 
 
@@ -124,9 +124,14 @@ def problems(path):
             yield where + "  -> use var(--motion-fast)"
 
 
-def token_table():
+# The same in both themes on purpose: white text and what it sits on, and surfaces that are dark either way.
+FIXED = re.compile(r"^(white|fill|fill-bright|night-.*|ok-500|warn-500|on-brand-muted|media)$")
+
+
+def token_table(theme="light"):
     code, _ = read_code(TOKENS)
-    table = dict(re.findall(r"--([\w-]+)\s*:\s*([^;]+);", code))
+    light, dark = code.split(':root[data-theme="dark"]')
+    table = dict(re.findall(r"--([\w-]+)\s*:\s*([^;]+);", light + (dark if theme == "dark" else "")))
     return {name: " ".join(value.split()) for name, value in table.items()}
 
 
@@ -167,8 +172,25 @@ def test_every_token_referenced_is_defined(path):
     assert not missing, f"{path.name} uses undefined tokens: {missing}"
 
 
-def test_text_tokens_meet_wcag_aa_on_their_surfaces():
-    table = token_table()
+def test_every_colour_has_a_dark_value_or_is_fixed_on_purpose():
+    light = token_table()
+    changed = set(re.findall(r"--([\w-]+)\s*:", read_code(TOKENS)[0].split(':root[data-theme="dark"]')[1]))
+    colours = {name for name, value in light.items() if re.search(r"#|rgb", value)}
+    assert not changed - set(light), "dark theme sets tokens that do not exist"
+    assert colours - changed == {name for name in colours if FIXED.match(name)}
+
+
+@pytest.mark.parametrize("path", STYLESHEETS, ids=lambda path: path.name)
+def test_white_is_never_a_card_background(path):
+    """--white stays white in the dark theme, so a card painted with it would glare; cards use --surface."""
+    wrong = [line for line, prop, value in declarations(path) if prop.startswith("background") and "--white" in value
+             and ".cta.on-dark" not in path.read_text(encoding="utf-8").splitlines()[line - 1]]
+    assert not wrong, f"{path.name} lines {wrong}: use var(--surface)"
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_text_tokens_meet_wcag_aa_on_their_surfaces(theme):
+    table = token_table(theme)
     failures = []
     for text, surface in TEXT_ON_SURFACE:
         ratio = contrast(resolve(table, text), resolve(table, surface))

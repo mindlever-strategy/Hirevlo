@@ -4,7 +4,9 @@ fastapi>=0.135,<1
 uvicorn>=0.45,<1
 python-multipart>=0.0.20,<1
 pypdfium2>=4.30,<6
-Pillow>=11,<13
+Pillow>=13,<14
+# Brings ffmpeg, which checks the length of recorded answers. Used when the machine has no ffmpeg of its own.
+imageio-ffmpeg>=0.6,<1
 # The screening agent (backend/interview_mvp/agents). Imported only when INTERVIEW_SCREENING_MODE is shadow or agent.
 # Swap the checkpoint store for langgraph-checkpoint-postgres once the database moves to PostgreSQL.
 langgraph>=1.2,<2

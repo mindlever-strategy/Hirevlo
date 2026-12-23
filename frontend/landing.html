@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#292345">
+  <meta name="description" content="Screen resumes, run voice rounds and tests, and book interviews in one place. AI prepares each step and quotes its source. Your team makes every decision.">
+  <!-- Address behind every "Book a demo" button. Replace before publishing. -->
+  <meta name="contact-email" content="demo@example.com">
+  <title>HireVlo · Hiring with the evidence attached</title>
+  <link rel="icon" type="image/png" href="/assets/hirevlo-mark.png">
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/tokens.css">
+  <link rel="stylesheet" href="/assets/theme.css">
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/chrome.css">
+  <link rel="stylesheet" href="/assets/landing.css">
+  <script src="/assets/ui.js" defer></script>
+  <script src="/assets/site.js" defer></script>
+  <script src="/assets/landing.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="logo" href="/home"><img class="brand-logo light-only" src="/assets/hirevlo-light.png" width="720" height="180" alt="HireVlo home"><img class="brand-logo dark-only" src="/assets/hirevlo-dark.png" width="720" height="180" alt="HireVlo home"></a>
+  <nav aria-label="Main">
+    <a class="wide-only" href="#plans">Hiring plans</a>
+    <a class="wide-only" href="#control">Who decides</a>
+    <a href="/pricing">Pricing</a>
+    <a class="wide-only" href="/app">Sign in</a>
+    <a class="cta" href="/trial">Start free trial</a>
+    <button class="theme-toggle" type="button"><span class="light-only"><span aria-hidden="true">☾</span> <span class="theme-name">Dark mode</span></span><span class="dark-only"><span aria-hidden="true">☀</span> <span class="theme-name">Light mode</span></span></button>
+  </nav>
+</header>
+
+<main id="main">
+<svg class="sprite" aria-hidden="true"><symbol id="i-resume" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></symbol><symbol id="i-knockout" viewBox="0 0 24 24"><path d="M4 6l2 2 3-4M4 13l2 2 3-4M4 20l2 2 3-4M13 6h7M13 13h7M13 20h7"/></symbol><symbol id="i-test" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></symbol><symbol id="i-voice" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-takeHome" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7M6 10v10h12V10"/></symbol><symbol id="i-live" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></symbol><symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></symbol><symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6M4 4v4h4M10 9l5 3-5 3z"/></symbol><symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 22V3h13l-3 5 3 5H5"/></symbol><symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v17H5zM9 2v4M15 2v4M8 11h8M8 15h5"/></symbol><symbol id="i-erase" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/></symbol></svg>
+  <section class="hero band">
+    <div class="hero-copy">
+      <h1>See the evidence before you shortlist</h1>
+      <p class="lead">AI reads each resume and shows you the lines that matter. You decide.</p>
+      <div class="actions">
+        <a class="cta on-dark" href="/trial">Start free trial</a>
+        <a class="quiet" data-contact="Demo request" href="#contact">Book a demo</a>
+      </div>
+    </div>
+    <div class="stage" id="review">
+      <div class="stack" id="stack">
+        <article class="sheet" aria-label="Sample resume">
+          <strong>Maya Collins</strong>
+          <i class="bar short"></i><i class="bar"></i>
+          <mark data-evidence="customers">40 to 50 customer tickets a day</mark>
+          <i class="bar"></i>
+          <mark data-evidence="process">Rebuilt the refund tracker</mark>
+          <i class="bar"></i><i class="bar short"></i>
+          <mark data-evidence="notice">Notice period: 15 days</mark>
+          <i class="bar"></i><i class="bar short"></i>
+        </article>
+        <div class="lifted" role="group" aria-label="Role criteria: choose one to see its source">
+          <button type="button" class="card c-customers" data-criterion="customers" aria-pressed="true"><span>Handles customers</span><b class="met">Met</b></button><button type="button" class="card c-process" data-criterion="process" aria-pressed="false"><span>Improves a process</span><b class="met">Met</b></button><button type="button" class="card c-notice" data-criterion="notice" aria-pressed="false"><span>Joins in 30 days</span><b class="met">Met</b></button><button type="button" class="card c-sql" data-criterion="sql" aria-pressed="false"><span>Has used SQL</span><b class="gap">Not found</b></button>
+        </div>
+        <i class="beam b-customers"></i><i class="beam b-process"></i><i class="beam b-notice"></i>
+        <div class="verdict-plate">
+          <p><svg aria-hidden="true"><use href="#i-person"/></svg> Your decision</p>
+          <div class="decide"><button type="button" class="yes" data-decision="Shortlisted">Shortlist</button><button type="button" data-decision="Turned down">Turn down</button></div>
+        </div>
+      </div>
+      <ol class="legend"><li>Sample resume</li><li>Evidence, lifted out</li><li>Your decision</li></ol>
+      <p class="readout"><span id="source" aria-live="polite">Quoted from Experience, first point.</span> <span id="record" aria-live="polite">Waiting for a recruiter.</span></p>
+    </div>
+  </section>
+
+  <section class="band" id="plans">
+    <div class="intro"><h2>Pick a role. Get a hiring path.</h2><p>Add, remove or rename any step. Your hiring manager approves it first.</p></div>
+    <div class="picker" role="group" aria-label="Plan template">
+      <button type="button" data-plan="campus" aria-pressed="true">Campus or graduate</button><button type="button" data-plan="generalist" aria-pressed="false">Startup generalist</button><button type="button" data-plan="engineer" aria-pressed="false">Software engineer</button><button type="button" data-plan="sales" aria-pressed="false">Sales</button><button type="button" data-plan="frontline" aria-pressed="false">Frontline</button>
+    </div>
+    <ol class="track path" id="track" aria-live="polite">
+      <li data-kind="resume"><span class="cube" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-resume"/></svg></i></span><strong>Resume screen</strong><span>Each criterion is checked against the resume.</span></li><li data-kind="knockout"><span class="cube" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-knockout"/></svg></i></span><strong>Eligibility questions</strong><span>Meeting every rule moves a candidate on. A miss waits for a person.</span></li><li data-kind="test"><span class="cube" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-test"/></svg></i></span><strong>Aptitude test</strong><span>Timed. Multiple choice is marked for you.</span></li><li data-kind="voice"><span class="cube" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-voice"/></svg></i></span><strong>Voice round</strong><span>Recorded answers, transcribed and scored against your rubric.</span></li><li data-kind="live"><span class="cube" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-live"/></svg></i></span><strong>Panel interview</strong><span>The candidate books a time. Interviewers fill in a scorecard.</span></li>
+    </ol>
+  </section>
+
+  <section class="voice3d band">
+    <div class="intro"><h2>Candidates answer in their own time</h2><p>No bot calls them.</p></div>
+    <div class="desk" id="desk">
+      <div class="lid"><i class="camera" aria-hidden="true"></i><div class="screen"><div data-screen-view="candidate">
+          <img class="light-only" src="/assets/screen-candidate-light.png" width="1440" height="900" loading="lazy" alt="The candidate's page: question 2 of 4 is on screen and the answer is being recorded.">
+          <img class="dark-only" src="/assets/screen-candidate-dark.png" width="1440" height="900" loading="lazy" alt="The candidate's page: question 2 of 4 is on screen and the answer is being recorded.">
+        <svg class="live" viewBox="0 0 1440 900" aria-hidden="true"><circle class="pulse" cx="720" cy="619" r="53"/><rect x="670" y="673" width="100" height="32"/><text id="clock" x="720" y="701" text-anchor="middle" font-size="40">0:07</text></svg></div>
+        <div data-screen-view="team" hidden>
+          <img class="light-only" src="/assets/screen-team-light.png" width="1440" height="900" loading="lazy" alt="The hiring team's page: candidates ranked by voice score, with a link to the audio and transcript for each.">
+          <img class="dark-only" src="/assets/screen-team-dark.png" width="1440" height="900" loading="lazy" alt="The hiring team's page: candidates ranked by voice score, with a link to the audio and transcript for each.">
+        </div></div></div>
+      <div class="deck" aria-hidden="true"><img src="/assets/laptop-deck.svg" width="1200" height="800" alt=""><i class="lip"></i></div>
+      <p class="chip left" data-screen-view="candidate"><svg aria-hidden="true"><use href="#i-voice"/></svg>Microphone checked</p><p class="chip right" data-screen-view="candidate"><svg aria-hidden="true"><use href="#i-log"/></svg>Answer 1 saved</p>
+      <p class="chip left" data-screen-view="team" hidden><svg aria-hidden="true"><use href="#i-replay"/></svg>Recordings to replay</p><p class="chip right" data-screen-view="team" hidden><svg aria-hidden="true"><use href="#i-log"/></svg>Scored on your rubric</p>
+    </div>
+    <div class="picker" role="group" aria-label="Screen shown">
+      <button type="button" data-screen="candidate" aria-pressed="true">What candidates see</button><button type="button" data-screen="team" aria-pressed="false">What your team sees</button>
+    </div>
+    <ol class="steps">
+      <li><svg aria-hidden="true"><use href="#i-link"/></svg><strong>Open a private link</strong></li><li><svg aria-hidden="true"><use href="#i-test"/></svg><strong>Take time to prepare</strong></li><li><svg aria-hidden="true"><use href="#i-voice"/></svg><strong>Record each answer</strong></li><li><svg aria-hidden="true"><use href="#i-replay"/></svg><strong>Your team replays it</strong></li>
+    </ol>
+  </section>
+
+  <section class="band" id="control">
+    <div class="intro"><h2>AI prepares. Your team decides.</h2><p>Nobody is rejected automatically. No hiring email goes out until a person approves it.</p></div>
+    <table class="gate">
+      <thead><tr><th scope="col">AI prepares</th><td></td><th scope="col">People decide</th></tr></thead>
+      <tbody>
+        <tr><td><span>Role criteria and plan</span></td><td rowspan="6" class="pillar"><div class="column" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-person"/></svg><b>Your team</b></i></div></td><td><span>Hiring manager approves</span></td></tr>
+        <tr><td><span>Questions and tests</span></td><td><span>Hiring manager publishes</span></td></tr>
+        <tr><td><span>Resume findings</span></td><td><span>Recruiter shortlists</span></td></tr>
+        <tr><td><span>Voice scores</span></td><td><span>Hiring manager picks who goes on</span></td></tr>
+        <tr><td><span>Emails and interview times</span></td><td><span>Recruiter approves</span></td></tr>
+        <tr><td><span>Brief with sources</span></td><td><span>Hiring manager makes the final call</span></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="trust band">
+    <h2>Ready for the hard questions</h2>
+    <ul class="path tiles">
+      <li data-kind="person"><span class="cube" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-person"/></svg></i></span><strong>Is it really them?</strong><span>An emailed code, or an ID photo checked by a person.</span></li><li data-kind="flag"><span class="cube" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-flag"/></svg></i></span><strong>Can a resume trick the AI?</strong><span>Text that tries to instruct it is flagged for a person to review.</span></li><li data-kind="log"><span class="cube" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-log"/></svg></i></span><strong>Why was I turned down?</strong><span>The reason, evidence and reviewer stay on record.</span></li><li data-kind="erase"><span class="cube" aria-hidden="true"><i class="top"></i><i class="side"></i><i class="front"><svg aria-hidden="true"><use href="#i-erase"/></svg></i></span><strong>Can you delete my data?</strong><span>Files, recordings and messages are erased on request.</span></li>
+    </ul>
+  </section>
+
+  <section class="closing band" id="contact">
+    <h2>Bring one open role. We'll set it up with you.</h2>
+    <div class="actions"><a class="cta on-dark" data-contact="Demo request" href="#contact">Book a demo</a><a class="quiet" href="/trial">Start a free trial</a></div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wordmark" aria-hidden="true"><i></i></div>
+  <p>HireVlo, by BlaiseLogic Technology Private Limited</p>
+  <nav aria-label="Footer"><a href="/pricing">Pricing</a><span class="legal-links"><a href="/terms">Terms</a><a href="/privacy">Privacy</a></span><a href="/app">Sign in</a></nav>
+</footer>
+</body>
+</html>

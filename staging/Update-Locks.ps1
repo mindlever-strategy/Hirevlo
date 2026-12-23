@@ -37,9 +37,24 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $toolsRoot = Join-Path $projectRoot '.local\tools'
 # Pin the tool itself so every run generates files the same way. Change deliberately.
 $pipToolsVersion = '7.7.0'
-$interpreters = @{
-    'py314' = 'C:\Users\Harshit Panchal\AppData\Local\Python\pythoncore-3.14-64\python.exe'
-    'py311' = 'C:\Users\Harshit Panchal\AppData\Roaming\uv\python\cpython-3.11.15-windows-x86_64-none\python.exe'
+$versions = @{ 'py314' = '3.14'; 'py311' = '3.11' }
+
+# INTERVIEW_PYTHON_314 / INTERVIEW_PYTHON_311 name an interpreter; otherwise the py launcher or uv finds one.
+function Find-Python([string]$Key) {
+    $version = $versions[$Key]
+    $candidates = @([Environment]::GetEnvironmentVariable('INTERVIEW_PYTHON_' + $version.Replace('.', '')))
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        $candidates += try { & py "-$version" -c 'import sys; print(sys.executable)' 2>$null } catch { $null }
+    }
+    if (Get-Command uv -ErrorAction SilentlyContinue) {
+        $candidates += try { & uv python find $version 2>$null } catch { $null }
+    }
+    foreach ($candidate in $candidates) {
+        if (-not $candidate -or -not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        $found = & $candidate -c 'import sys; print(str(sys.version_info[0]) + chr(46) + str(sys.version_info[1]))'
+        if ($found -eq $version) { return $candidate }
+    }
+    throw "Python $version was not found. Install it, or set INTERVIEW_PYTHON_$($version.Replace('.', '')) to its python.exe."
 }
 
 function Get-PipCompile([string]$Key) {
@@ -50,9 +65,9 @@ function Get-PipCompile([string]$Key) {
         $installed = & $python -m pip show pip-tools 2>$null | Select-String '^Version:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
         if ($installed -eq $pipToolsVersion) { return $compile }
     }
-    $base = $interpreters[$Key]
-    if (-not (Test-Path -LiteralPath $base -PathType Leaf)) { throw "Python for $Key not found at $base. Update `$interpreters in this script." }
-    Write-Output "Preparing pip-tools $pipToolsVersion in $venv"
+    $base = Find-Python $Key
+    # Not Write-Output: this function returns a path, and output would become part of it.
+    Write-Host "Preparing pip-tools $pipToolsVersion in $venv"
     & $base -m venv $venv
     if ($LASTEXITCODE -ne 0) { throw "Could not create $venv" }
     & $python -m pip install --disable-pip-version-check --quiet "pip-tools==$pipToolsVersion"

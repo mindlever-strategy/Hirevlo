@@ -24,7 +24,7 @@ def test_codes_match_the_rfc_6238_reference_vector():
     assert matching_step(secret, "287082", now=59, after=1) is None                 # already used
     assert matching_step(secret, "28708", now=59) is None
     assert matching_step(secret, "287082", now=59 + 5 * STEP_SECONDS) is None        # too old
-    assert provisioning_uri(secret, "ada").startswith("otpauth://totp/")
+    assert provisioning_uri(secret, "ada").startswith("otpauth://totp/HireVlo:ada?")
 
 
 def sign_in(app, username, code=None):

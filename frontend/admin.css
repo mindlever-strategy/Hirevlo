@@ -1,0 +1,59 @@
+/* Admin screens. Loaded only by admin.html, after style.css. */
+.login-card .brand { width: 150px; margin-bottom: var(--space-24); }
+.sidebar .brand { display: block; width: 150px; margin-left: var(--space-10); }
+.admin-notice { margin-bottom: var(--space-20); font-size: var(--fs-md); }
+main h1:focus { outline: none; }
+.page-heading { margin-top: var(--space-12); }
+.heading-status { align-items: center; }
+#page > .alert { margin-bottom: var(--space-12); }
+.opening-usage h3 { font-size: var(--fs-xl); }
+
+.admin-tools { display: flex; flex-wrap: wrap; gap: var(--space-12); margin-bottom: var(--space-16); }
+.admin-tools input { flex: 1 1 240px; width: auto; }
+.admin-tools select { flex: 0 1 200px; width: auto; }
+
+.admin-table { width: 100%; border-collapse: collapse; font-size: var(--fs-base); }
+.admin-table caption { padding-bottom: var(--space-8); color: var(--n-500); font-size: var(--fs-sm); text-align: left; }
+.admin-table th, .admin-table td { padding: var(--space-12) var(--space-8); border-top: 1px solid var(--n-150); text-align: left; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.admin-table th { border-top: 0; color: var(--n-500); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.admin-table th:first-child, .admin-table td:first-child { padding-left: 0; }
+.admin-table a, .todo a { font-weight: var(--fw-semibold); }
+.who strong, .who small { display: block; overflow-wrap: anywhere; }
+.who small, .muted-line { color: var(--n-500); font-size: var(--fs-md); }
+
+.todo li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); }
+.todo li > .row-actions { flex: none; }
+.todo p { margin: 0; }
+.todo p + p { margin-top: var(--space-4); color: var(--n-600); font-size: var(--fs-base); }
+
+.opening-usage { display: grid; gap: var(--space-10); padding: var(--space-20) 0; border-top: 1px solid var(--n-150); }
+.opening-usage:first-of-type { padding-top: 0; border-top: 0; }
+.opening-usage:last-child { padding-bottom: 0; }
+.row-actions, .dialog-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.meter { display: grid; gap: var(--space-6); font-size: var(--fs-base); }
+.meter progress { height: var(--space-10); }
+.meter-high { --progress-color: var(--warn-500); }
+
+.chart-reading { color: var(--n-600); font-size: var(--fs-md); }
+.chart-bars { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); height: 170px; margin-top: var(--space-24); border-bottom: 1px solid var(--n-200); }
+button.chart-bar { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
+button.chart-bar:hover, button.chart-bar:focus-visible { background: var(--b-50); }
+.chart-bar i { display: block; width: min(24px, 70%); border-radius: var(--radius-4) var(--radius-4) 0 0; background: var(--b-500); }
+.chart-bar b { color: var(--n-900); font-size: var(--fs-sm); }
+.chart-axis { display: flex; justify-content: space-between; margin-top: var(--space-6); color: var(--n-500); font-size: var(--fs-xs); }
+.chart-axis span:not(:first-child):not(:last-child) { display: none; }
+
+.admin-dialog { background: var(--surface); width: min(94vw, 520px); max-height: 92vh; padding: var(--space-24); overflow-y: auto; border: 1px solid var(--n-200); border-radius: var(--radius-16); color: var(--n-900); box-shadow: var(--shadow-modal); }
+.admin-dialog::backdrop { background: var(--overlay); }
+.admin-dialog h2 { font-size: var(--fs-2xl); }
+.admin-dialog .dialog-actions { justify-content: flex-end; margin-top: var(--space-8); }
+
+@media (max-width: 760px) {
+  .admin-table thead { display: none; }
+  .admin-table, .admin-table caption, .admin-table tbody, .admin-table tr, .admin-table td { display: block; }
+  .admin-table tr { padding: var(--space-12) 0; border-top: 1px solid var(--n-150); }
+  .admin-table td, .admin-table td:first-child { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; justify-items: start; padding: var(--space-4) 0; border: 0; }
+  .admin-table td::before { content: attr(data-label); color: var(--n-500); font-size: var(--fs-md); }
+  .todo li { flex-wrap: wrap; }
+  .admin-dialog button, #page button:not(.chart-bar) { min-height: 44px; }
+}

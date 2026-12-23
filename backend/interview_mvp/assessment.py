@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from . import blobs
+from . import blobs, usage
 from .database import WorkflowError, audit, encode, identifier, one, timestamp
 from .identity import (CODE_ATTEMPTS, CODE_BODY, CODE_SECONDS, CODE_SUBJECT, BROWSER_SECONDS, FAILED_SENDS_PER_HOUR, SEND_FAILED,
                        SEND_FAILURES_EXHAUSTED, SEND_UNCERTAIN, SENDS_PER_HOUR, STILLS_PER_QUESTION, browser_verified, deliver_code,
@@ -199,6 +199,7 @@ def issue_voice_link(connection, opening, application, replace, lower_to=None):
         raise WorkflowError(409, "This assessment already has a completed or superseded session. Review the existing assessment before arranging reassessment.")
     if session and not replace:
         raise WorkflowError(409, "A candidate link already exists. Choose to replace it if needed.")
+    usage.check_can_invite(connection, opening, application)
     settings = version_settings(version)
     if lower_to is not None and settings["identity_mode"] != "photo":
         raise WorkflowError(422, "Only photo checks can be lowered to an email code.")
@@ -632,6 +633,7 @@ class AudioAssessments:
                 require_identity_photos(connection, session, version)
                 submitted_at = timestamp()
                 connection.execute("UPDATE assessment_sessions SET submitted_at = ? WHERE id = ?", (submitted_at, session["id"]))
+                usage.record(connection, opening["id"], application["id"])
                 connection.execute("""INSERT INTO assessment_analysis (session_id, question_index, operation_id)
                     SELECT session_id, question_index, 'assessment:' || session_id || ':' || question_index
                     FROM assessment_answers WHERE session_id = ? ON CONFLICT DO NOTHING""", (session["id"],))

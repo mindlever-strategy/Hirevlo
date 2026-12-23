@@ -117,6 +117,7 @@ function tabWorkspace(key, tabs, defaultTab, workflowSteps = null) {
       button.setAttribute("aria-selected", String(id === name));
       button.tabIndex = id === name ? 0 : -1;
     }
+    fitNow(panels.get(id));
     if (moveFocus) buttons.get(id).focus();
   }
   for (const [id, label, content] of tabs) {
@@ -138,6 +139,7 @@ function tabWorkspace(key, tabs, defaultTab, workflowSteps = null) {
     if (workflowSteps?.[id]) {
       button.className = "journey-step";
       button.setAttribute("aria-label", label);
+      button.title = label + " · " + workflowSteps[id].status;
       button.append(node("span", String(workflowSteps[id].number), { class: "journey-number" }),
         node("strong", label), node("small", workflowSteps[id].status));
       steps.append(button);
@@ -277,8 +279,8 @@ function login() {
     async (body) => { staff = await api("/session", { method: "POST", body }); },
   ));
   panel.className = "login-card";
-  const brand = node("div", null, { class: "login-brand" });
-  brand.append(node("span", "B", { class: "brand-mark", "aria-hidden": "true" }), node("strong", "BlaiseLogic"));
+  const brand = node("a", null, { class: "login-brand", href: "/home" });
+  brand.append(...brandLogo("HireVlo home", true));
   const introduction = node("div", null, { class: "login-intro" });
   introduction.append(brand, node("div", null, { class: "login-art", "aria-hidden": "true" }),
     node("div", "Hiring, with clarity.", { class: "login-headline" }),
@@ -286,7 +288,7 @@ function login() {
   const layout = node("div", null, { class: "login-layout" });
   layout.append(introduction, node("div", null, { class: "login-side" }));
   layout.lastChild.append(panel);
-  page.replaceChildren(layout);
+  page.replaceChildren(themeToggle(), layout);
 }
 
 function signedIn() {
@@ -307,9 +309,13 @@ function signedIn() {
       questionPreviews.clear();
       issuedAssessmentLinks.clear();
       issuedRoundLinks.clear();
+      mailPlaces.clear();
+      activityPlaces.clear();
+      Object.assign(conversationFilters, { query: "", opening: "", status: "" });
+      clearFit();
       notificationDetails.clear();
       notificationOutcomes.clear();
-      history.replaceState(null, "", "/");
+      history.replaceState(null, "", "/app");
       await render();
     } catch (error) {
       message(error);
@@ -345,16 +351,18 @@ function renderNavigation(openings, route, applicationId, inbox) {
   const heading = node("div", null, { class: "nav-heading" });
   heading.append(node("span", "HIRING HISTORY"), iconButton("+", showCreate, "nav-add"));
   heading.lastChild.setAttribute("aria-label", "Create an opening");
-  groups.append(heading);
+  const openingLinks = node("div", null, { class: "opening-links" });
+  groups.append(heading, openingLinks);
   for (const opening of openings) {
     const link = node("a", null, { href: "#" + opening.id,
       title: opening.title, class: "nav-link opening-nav" + (opening.id === route ? " active" : "") });
     if (opening.id === route && !applicationId) link.setAttribute("aria-current", "page");
     link.append(node("span", "", { class: "nav-dot " + opening.state }), node("span", opening.title));
-    groups.append(link);
+    openingLinks.append(link);
   }
-  if (!openings.length) groups.append(node("p", "No openings yet", { class: "nav-empty" }));
+  if (!openings.length) openingLinks.append(node("p", "No openings yet", { class: "nav-empty" }));
   navigation.replaceChildren(primary, groups);
+  fitRegion(openingLinks, { key: "sidebar", label: "Opening pages", reveal: openingLinks.querySelector(".active") });
 }
 
 function setBreadcrumb(opening, application, route) {
@@ -530,35 +538,60 @@ function hiringDashboard(openings, screeningGroups, assessmentStates) {
     node("a", "+ New hiring brief", { href: "#", class: "button primary" })), pipeline, roles];
 }
 
+const conversationFilters = { query: "", opening: "", status: "" };
+const conversationStatuses = [["", "Any status"], ["open", "Has a decision"], ["review", "Still in review"]];
+
 function conversationsView(openings, applicationGroups, selected, selectedOpening, email) {
+  const decided = application => ["decision_recorded", "communication_complete"].includes(application.stage);
   const candidates = applicationGroups.flatMap((applications, index) => applications.map(application => ({
     application, opening: openings[index],
-  })));
-  const panel = section("Candidate history");
-  panel.className = "conversations-panel";
-  const search = node("input", null, { type: "search", placeholder: "Search by candidate or role…", "aria-label": "Search candidates", class: "search-input" });
+  }))).sort((a, b) => decided(b.application) - decided(a.application));
+  const panel = node("section", null, { class: "conversations-panel", "aria-label": "Candidates" });
+  const search = node("input", null, { type: "search", placeholder: "Search candidates…", "aria-label": "Search candidates" });
+  const role = node("select", null, { "aria-label": "Role" });
+  role.append(node("option", "All roles", { value: "" }), ...openings.map(opening => node("option", opening.title, { value: opening.id })));
+  const status = node("select", null, { "aria-label": "Status" });
+  status.append(...conversationStatuses.map(([value, label]) => node("option", label, { value })));
+  search.value = conversationFilters.query;
+  role.value = conversationFilters.opening;
+  status.value = conversationFilters.status;
+  const count = node("small", "", { class: "list-count", role: "status" });
   const results = node("div", null, { class: "conversation-list" });
   const empty = node("p", "No matching candidates.", { class: "empty-state" });
+  let current;
   const rows = candidates.map(({ application, opening }) => {
     const active = selected?.id === application.id && selectedOpening?.id === opening.id;
     const link = node("a", null, { class: "conversation-row" + (active ? " active" : ""), href: "#conversations/" + opening.id + "/" + application.id });
-    if (active) link.setAttribute("aria-current", "page");
+    if (active) { link.setAttribute("aria-current", "page"); current = link; }
     const copy = node("div", null, { class: "row-copy" });
     copy.append(node("strong", application.name), node("small", opening.title), pill(stageLabel(application.stage), stageTone(application.stage)));
     link.append(avatar(application.name), copy);
-    return { link, text: (application.name + " " + opening.title).toLowerCase() };
+    return { link, opening: opening.id, decided: decided(application),
+      text: (application.name + " " + (application.email || "") + " " + opening.title).toLowerCase() };
   });
   function filter() {
+    Object.assign(conversationFilters, { query: search.value, opening: role.value, status: status.value });
     const query = search.value.trim().toLowerCase();
     let shown = 0;
-    for (const row of rows) { row.link.hidden = !row.text.includes(query); if (!row.link.hidden) shown++; }
+    for (const row of rows) {
+      row.link.hidden = !row.text.includes(query) || (role.value && row.opening !== role.value) ||
+        (status.value && row.decided !== (status.value === "open"));
+      if (!row.link.hidden) shown++;
+    }
     empty.hidden = shown > 0;
+    count.textContent = shown + (shown === 1 ? " candidate" : " candidates");
   }
-  search.addEventListener("input", filter);
   results.append(...rows.map(row => row.link), empty);
-  panel.append(search, results);
+  const selects = node("div", null, { class: "filter-pair" });
+  selects.append(role, status);
+  panel.append(search, selects, count, results);
+  const people = fitRegion(results, { key: "conversation-people", label: "Candidate pages", reveal: current });
+  const refilter = () => { filter(); people.first(); };
+  search.addEventListener("input", refilter);
+  role.addEventListener("change", refilter);
+  status.addEventListener("change", refilter);
   filter();
-  const inbox = node("div", null, { class: "conversation-inbox" });
+  const inbox = node("div", null, { class: "conversation-inbox fit-fill" });
   const detail = node("div", null, { class: "inbox-detail" });
   if (selected && selectedOpening) {
     const identity = node("div", null, { class: "inbox-person" });
@@ -572,7 +605,7 @@ function conversationsView(openings, applicationGroups, selected, selectedOpenin
     detail.append(section("Conversation", node("p", "Choose a candidate to view their communication history.", { class: "empty-state" })));
   }
   inbox.append(panel, detail);
-  return [pageHeading("", "Candidate conversations", "Review candidate drafts, delivery history and replies in one place."), inbox];
+  return [pageHeading("", "Conversations", "Pick a candidate, then a message."), inbox];
 }
 
 function taskRow(task, base, allowRetry, candidate) {
@@ -590,18 +623,6 @@ function taskRow(task, base, allowRetry, candidate) {
     row.append(form([field("justification", "Reason for retry")], "Retry task",
       (body) => api(base + "/tasks/" + task.id + "/retry", { method: "POST", body })));
   }
-  return row;
-}
-
-function auditRow(event) {
-  const row = node("div");
-  row.append(node("strong", pretty(event.action.replaceAll(".", " "))),
-    node("p", event.justification),
-    node("small", event.reviewer + " · " + new Date(event.occurred_at).toLocaleString()));
-  const details = node("details");
-  details.append(node("summary", "View change"),
-    node("pre", JSON.stringify({ previous: event.previous_value, updated: event.updated_value }, null, 2)));
-  row.append(details);
   return row;
 }
 
@@ -832,6 +853,7 @@ function openingView(opening, applications, criteria, events, batches, screening
   const stats = node("div", null, { class: "stats-row" });
   stats.append(stat("Candidates", applications.length), stat("Needs review", reviewCount),
     stat("Processing", queuedCount), stat("Exceptions", exceptionCount));
+  const allowance = usagePanel(opening, base);
   const people = new Map(applications.map(application => [application.id, application]));
   const tasks = section("Work in progress & exceptions", list(
     opening.tasks.map((task) => taskRow(task, base, recruiter &&
@@ -939,6 +961,9 @@ function openingView(opening, applications, criteria, events, batches, screening
   } else if (editable && !criteria.length) {
     next = attentionCard("Step 1 · Hiring requirements", "Describe the role requirements", "Prepare the role profile and its evaluation criteria so every candidate is assessed against the same expectations.",
       iconButton("Open role brief →", () => tabs.select("brief"), "primary"));
+  } else if (canInvite(opening) && !hasManager(opening)) {
+    next = attentionCard("Your team", "Invite a hiring manager", "Someone other than you approves the criteria before screening can begin. You can upload resumes meanwhile.",
+      iconButton("Invite a teammate →", () => inviteTeammate(opening, base), "primary"));
   } else if (editable && !applications.length) {
     next = attentionCard("Start candidate intake", "Upload your candidate pool", "Select one resume or an entire folder. You can import files while the role profile is awaiting approval.",
       iconButton("Bulk upload resumes →", () => tabs.select("intake"), "primary"));
@@ -967,7 +992,7 @@ function openingView(opening, applications, criteria, events, batches, screening
   } else {
     next = attentionCard("Role brief approved", "You're up to date", "Candidate progress and recruiter decisions are available in this opening.");
   }
-  const overview = columnLayout([attention, tasks], [pipeline, section("Hiring brief", pill(opening.active_criteria_id ? "Approved" : "Awaiting approval", opening.active_criteria_id ? "success" : "attention"),
+  const overview = columnLayout([attention, tasks], [pipeline, teamPanel(opening, base), section("Hiring brief", pill(opening.active_criteria_id ? "Approved" : "Awaiting approval", opening.active_criteria_id ? "success" : "attention"),
     node("p", "Screening follows the approved role criteria and evidence policy.", { class: "muted" }),
     iconButton("View role brief →", () => tabs.select("brief")))]);
   const workflowSteps = {
@@ -996,7 +1021,7 @@ function openingView(opening, applications, criteria, events, batches, screening
     return [id, round.name, roundWorkView(opening, round, state, base)];
   });
   const tabs = tabWorkspace(opening.id, [
-    ["overview", "Overview", [approvalsCard(inbox, opening) || next, stats, overview]],
+    ["overview", "Overview", [approvalsCard(inbox, opening) || next, ...(allowance ? [allowance] : []), stats, overview]],
     ["brief", "Role brief", [criteriaView(opening, criteria, base)]],
     ["plan", "Hiring plan", planView(opening, plan, base)],
     ["intake", "Resume upload", [columnLayout([batchSection(opening, batches, base, recruiter)], [section("After uploading",
@@ -1008,8 +1033,8 @@ function openingView(opening, applications, criteria, events, batches, screening
     ["messages", "Notifications", [notificationWorkbench(opening, applications, screening, base, operations), columnLayout([conversationPanel], [replies])]],
     ...roundTabs,
     ["candidates", "Candidates", [columnLayout([candidates], [addCandidate, pipeline.cloneNode(true)])]],
-    ["activity", "Activity & controls", [openingLifetime(opening), columnLayout([section("Activity history", list(events.map(auditRow), "No activity recorded.")), operationsPanel(operations)],
-      [controlsPanel, candidateAccessPanel(opening, base), closure ? closurePanel(opening, base, closure) : null])]],
+    ["activity", "Activity & controls", [columnLayout([activityPanel(events, opening, applications, base), operationsPanel(operations)],
+      [openingLifetime(opening), controlsPanel, candidateAccessPanel(opening, base), closure ? closurePanel(opening, base, closure) : null])]],
   ], "overview", workflowSteps);
   const status = node("div", null, { class: "heading-status" });
   status.append(pill(pretty(opening.state), stageTone(opening.state)), pill(operations.dispatch_paused ? "Email paused" : "Email enabled", operations.dispatch_paused ? "attention" : "success"));
@@ -1112,6 +1137,10 @@ async function render() {
     login();
     return;
   }
+  if (staff.is_owner) {
+    location.replace("/admin");
+    return;
+  }
   signedIn();
   try {
     const [openingId, applicationId, conversationCandidateId] = location.hash.slice(1).split("/");
@@ -1204,7 +1233,8 @@ async function render() {
     if (sequence === view) {
       renderNavigation(openings, openingId, applicationId, inbox);
       setBreadcrumb(currentOpening, currentApplication, openingId);
-      page.replaceChildren(...content);
+      page.replaceChildren(...fitContent(content, location.hash));
+      settleFit();
       pageEdited = false;
       if (working) refreshWhileWorking();
       if (focusCreate && !openingId) {

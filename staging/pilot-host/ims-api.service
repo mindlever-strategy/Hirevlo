@@ -5,8 +5,6 @@ Description=Interview Management System API (127.0.0.1:8031, behind Caddy)
 Documentation=file:///opt/ims/app/docs/hosted-pilot.md
 Wants=network-online.target clamd@scan.service
 After=network-online.target clamd@scan.service
-# The database and every uploaded file live on the encrypted data volume: never start without it mounted.
-RequiresMountsFor=/var/lib/ims
 
 [Service]
 Type=exec
@@ -14,6 +12,8 @@ User=ims
 Group=ims
 WorkingDirectory=/opt/ims/app
 EnvironmentFile=/etc/ims/ims.env
+# The PostgreSQL logins. Without this file the unit fails, so it can never start on an empty local database.
+EnvironmentFile=/etc/ims/db.env
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/ims/venv/bin/python -m interview_mvp --db /var/lib/ims/recruiting.db serve --host 127.0.0.1 --port 8031 --external-workers
 # Count as started only once it answers (migrations done), so ims-worker (After=ims-api) never migrates alongside it.

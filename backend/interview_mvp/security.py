@@ -136,6 +136,7 @@ def token_digest(token: str) -> str:
 
 
 SIGN_IN_FAILED = "The username, password or authenticator code is incorrect."
+ACCESS_PAUSED = "Your company's access is paused. Contact your account manager."
 MFA_SETUP_REQUIRED = "This account needs an authenticator app before it can sign in here. Ask your administrator to set it up."
 
 
@@ -146,7 +147,8 @@ class StaffAuth:
         self.database = database
         self.require_mfa = require_mfa
 
-    def create_account(self, username: str, password: str) -> str:
+    def create_account(self, username: str, password: str, *, owner: bool = False) -> str:
+        """A staff account in the internal company, or the product owner's account, which belongs to no company."""
         username = username.strip()
         if not 1 <= len(username) <= 120 or not 12 <= len(password) <= 256:
             raise WorkflowError(400, "Enter a username and a password of 12–256 characters")
@@ -156,6 +158,8 @@ class StaffAuth:
             with self.database.connect(write=True) as connection:
                 connection.execute("INSERT INTO staff (id, username, password_digest) VALUES (?, ?, ?)",
                                    (staff_id, username, digest))
+                if owner:
+                    connection.execute("UPDATE staff SET customer_id = NULL, is_owner = 1 WHERE id = ?", (staff_id,))
         except INTEGRITY_ERRORS as error:
             raise WorkflowError(409, "That username is already in use") from error
         return staff_id
@@ -163,7 +167,8 @@ class StaffAuth:
     def sign_in(self, username: str, password: str, code: str | None = None) -> str:
         with self.database.connect() as connection:
             staff = connection.execute(
-                "SELECT * FROM staff WHERE username = ?", (username.strip(),),
+                """SELECT staff.*, customers.suspended_at FROM staff LEFT JOIN customers ON customers.id = staff.customer_id
+                   WHERE username = ?""", (username.strip(),),
             ).fetchone()
         digest = staff["password_digest"] if staff else DUMMY_PASSWORD
         salt, _ = digest.split(":")
@@ -183,8 +188,8 @@ class StaffAuth:
                 raise WorkflowError(401, SIGN_IN_FAILED)
         elif self.require_mfa:
             raise WorkflowError(403, MFA_SETUP_REQUIRED)
-        token = secrets.token_urlsafe(32)
-        now = time.time()
+        if staff["suspended_at"]:
+            raise WorkflowError(403, ACCESS_PAUSED)
         with self.database.connect(write=True) as connection:
             if step is not None:
                 # Consume the code's time step; a second sign-in with the same code (replay, or a race) loses here.
@@ -194,25 +199,40 @@ class StaffAuth:
                 )
                 if used.rowcount != 1:
                     raise WorkflowError(401, SIGN_IN_FAILED)
-            connection.execute("DELETE FROM staff_sessions WHERE expires_at <= ?", (now,))
-            connection.execute(
-                "INSERT INTO staff_sessions VALUES (?, ?, ?)",
-                (token_digest(token), staff["id"], now + SESSION_SECONDS),
-            )
+            return self.open_session(connection, staff["id"])
+
+    @staticmethod
+    def open_session(connection, staff_id) -> str:
+        token, now = secrets.token_urlsafe(32), time.time()
+        connection.execute("DELETE FROM staff_sessions WHERE expires_at <= ?", (now,))
+        connection.execute("INSERT INTO staff_sessions VALUES (?, ?, ?)", (token_digest(token), staff_id, now + SESSION_SECONDS))
+        connection.execute("UPDATE staff SET last_sign_in_at = ? WHERE id = ?", (timestamp(), staff_id))
         return token
 
     def session_staff(self, token: str | None) -> dict:
         if token:
             with self.database.connect() as connection:
                 row = connection.execute(
-                    """SELECT staff.id, staff.username FROM staff_sessions
+                    """SELECT staff.id, staff.username, staff.is_owner FROM staff_sessions
                        JOIN staff ON staff.id = staff_sessions.staff_id
-                       WHERE token_digest = ? AND expires_at > ? AND staff.disabled_at IS NULL""",
+                       LEFT JOIN customers ON customers.id = staff.customer_id
+                       WHERE token_digest = ? AND expires_at > ? AND staff.disabled_at IS NULL
+                         AND customers.suspended_at IS NULL""",
                     (token_digest(token), time.time()),
                 ).fetchone()
             if row is not None:
-                return dict(row)
+                return dict(row) | {"is_owner": bool(row["is_owner"])}
         raise WorkflowError(401, "Sign in is required")
+
+    def session_owner(self, token: str | None) -> dict:
+        """The product owner. Always needs an authenticator, and to anyone else the admin routes do not exist."""
+        staff = self.session_staff(token)
+        if not staff["is_owner"]:
+            raise WorkflowError(404, "Not Found")
+        with self.database.connect() as connection:
+            if connection.execute("SELECT 1 FROM staff WHERE id = ? AND totp_secret IS NOT NULL", (staff["id"],)).fetchone() is None:
+                raise WorkflowError(403, "The owner account needs an authenticator app. Set it up with the enroll-mfa command.")
+        return staff
 
     # Account administration (CLI). Each change that weakens or removes access also ends the account's sessions.
 

@@ -1,5 +1,4 @@
 # The IMS background loops (email dispatch and events, screening and the shadow agent, assessments, retention).
-# One worker process only: the SQLite agent checkpoint store is not shared between processes.
 # Installed by bootstrap.sh to /etc/systemd/system/ims-worker.service.
 [Unit]
 Description=Interview Management System background worker
@@ -7,7 +6,6 @@ Documentation=file:///opt/ims/app/docs/hosted-pilot.md
 Wants=network-online.target
 # Start after the API so the two never run database migrations at the same moment.
 After=network-online.target ims-api.service
-RequiresMountsFor=/var/lib/ims
 
 [Service]
 Type=exec
@@ -15,6 +13,8 @@ User=ims
 Group=ims
 WorkingDirectory=/opt/ims/app
 EnvironmentFile=/etc/ims/ims.env
+# The PostgreSQL logins. Without this file the unit fails, so it can never start on an empty local database.
+EnvironmentFile=/etc/ims/db.env
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/ims/venv/bin/python -m interview_mvp --db /var/lib/ims/recruiting.db worker
 Restart=on-failure

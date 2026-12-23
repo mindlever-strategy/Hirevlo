@@ -10,8 +10,9 @@ import uvicorn
 
 from .api import create_app
 from .database import Database, WorkflowError
-from .deployment import DeploymentError, deployment_from_env
+from .deployment import DeploymentError, deployment_from_env, legal_from_env
 from .scanning import scanner_setting_problem
+from .media import recording_decoder_problem
 from .email_provider import configured_email_provider
 from .operations import set_agents_pause, set_dispatch_pause
 from .privacy import erase_candidate
@@ -44,6 +45,8 @@ def main():
     copy.add_argument("--blob-store", default=None, help="Move resumes, audio and images to this store (file:///dir or s3://bucket/prefix)")
     account = commands.add_parser("create-user", help="Provision a local staff account")
     account.add_argument("username")
+    owner = commands.add_parser("create-owner", help="Create the product owner's account for /admin; then run enroll-mfa for it")
+    owner.add_argument("username")
     for action, description in (("enroll-mfa", "Set up an authenticator app for a staff account (shows a secret, asks for a code)"),
                                 ("reset-mfa", "Remove a staff account's authenticator (lost phone); it must enrol again"),
                                 ("disable-user", "Switch a staff account off now and end its sessions"),
@@ -91,11 +94,17 @@ def main():
         print(f"Email provider: {provider}" + (" (emails are written to the outbox folder, nothing is sent)" if provider == "local_outbox" else ""), flush=True)
         try:
             deployment = deployment_from_env(bind_host=args.host)
+            legal_from_env(deployment.hosted)
         except DeploymentError as error:
             parser.exit(2, f"{error}\n")
         problem = scanner_setting_problem(deployment.hosted)
         if problem:
             parser.exit(2, f"{problem}\n")
+        problem = recording_decoder_problem()
+        if problem and deployment.hosted:
+            parser.exit(2, f"{problem}\n")
+        if problem:
+            print(f"Warning: {problem}", flush=True)
         if deployment.public_origin:
             print(f"Public address: {deployment.public_origin} (links, allowed hosts and secure cookies follow it)", flush=True)
         uvicorn.run(create_app(args.db, secure_cookie=deployment.secure_cookie, allowed_hosts=deployment.allowed_hosts,
@@ -168,11 +177,11 @@ def main():
     try:
         if args.command == "migrate":
             print(f"Database schema is at version {database.schema_version()}")
-        elif args.command == "create-user":
+        elif args.command in {"create-user", "create-owner"}:
             password = getpass.getpass("Password (at least 12 characters): ")
             if password != getpass.getpass("Confirm password: "):
                 parser.error("Passwords do not match")
-            print(StaffAuth(database).create_account(args.username, password))
+            print(StaffAuth(database).create_account(args.username, password, owner=args.command == "create-owner"))
         elif args.command == "enroll-mfa":
             from .mfa import new_secret, provisioning_uri
 

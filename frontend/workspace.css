@@ -1,0 +1,192 @@
+/* Staff workspace layout. Loaded only by index.html, after style.css.
+ * Every screen fits the window: the page never scrolls, and content that is too tall continues on the next page (workspace.js). */
+
+.sidebar .brand { display: block; width: 150px; margin-left: var(--space-10); }
+.login-brand { width: 200px; }
+
+/* Lists with a reader beside them: conversations, activity */
+.list-and-reader { display: grid; grid-template-columns: minmax(210px, .8fr) minmax(0, 1.7fr); gap: var(--space-16); min-height: 0; }
+.list-column, .reader-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); min-height: 37px; }
+.reader { border: 1px solid var(--n-150); border-radius: var(--radius-12); background: var(--surface); min-width: 0; }
+.reader-steps { display: flex; align-items: center; gap: var(--space-8); margin-bottom: var(--space-8); }
+.reader-steps .list-count { margin-right: auto; }
+.reader-steps button { min-height: 30px; padding: var(--space-4) var(--space-10); font-size: var(--fs-sm); }
+.mail-tools, .fit-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); margin-bottom: var(--space-12); }
+.mail-tools .shortlist-filters { margin: 0 auto 0 0; }
+.fit-tools > input { flex: 1 1 160px; width: auto; }
+.fit-tools > select { flex: 0 1 170px; width: auto; }
+.fit-tools > .check-field { flex: none; }
+.filter-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); margin: var(--space-8) 0; }
+.filter-pair select { padding: var(--space-8); font-size: var(--fs-sm); }
+button.mail-row, button.activity-row { width: 100%; min-width: 0; text-align: left; border: 1px solid transparent; border-bottom-color: var(--n-150); border-radius: var(--radius-8); background: transparent; color: var(--n-900); font-weight: var(--fw-regular); }
+button.mail-row { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; justify-items: start; gap: var(--space-2); padding: var(--space-6) var(--space-8); }
+.mail-row-top { display: flex; justify-content: space-between; gap: var(--space-8); width: 100%; color: var(--n-500); font-size: var(--fs-xs); }
+.mail-row-top small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); }
+.mail-row-top time { flex: none; }
+.mail-row strong { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); font-weight: var(--fw-medium); }
+.mail-row.waiting strong { font-weight: var(--fw-bold); }
+button.activity-row { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: baseline; justify-content: start; min-height: 0; gap: var(--space-8); padding: var(--space-4) var(--space-8); line-height: 1.35; }
+.activity-row time { color: var(--n-500); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.activity-copy strong { display: block; font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.activity-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+.activity-day { margin: var(--space-4) 0; padding-left: var(--space-8); color: var(--n-500); font-size: var(--fs-sm); }
+.mail-row:hover, .activity-row:hover { background: var(--n-50); }
+button.mail-row[aria-pressed="true"], button.activity-row[aria-pressed="true"] { background: var(--b-50); border-color: var(--b-200); }
+.activity-facts { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: var(--space-8) var(--space-12); margin: var(--space-12) 0 var(--space-20); font-size: var(--fs-md); }
+.activity-facts dt { color: var(--n-500); font-weight: var(--fw-semibold); }
+.activity-facts dd { margin: 0; overflow-wrap: anywhere; }
+.activity-detail h4 { margin: 0 0 var(--space-8); }
+.change-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-sm); }
+.change-table th, .change-table td { padding: var(--space-8); border-top: 1px solid var(--n-150); text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.change-table th { color: var(--n-500); font-weight: var(--fw-semibold); }
+.reader .thread-message, .reader .thread-message.outgoing-message, .reader .thread-message.incoming-message { width: 100%; max-width: none; padding: 0; border: 0; background: transparent; }
+
+/* Section tabs and page turner */
+.fit-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
+.fit-tabs { display: flex; flex-wrap: wrap; gap: var(--space-6); min-width: 0; }
+.fit-tabs button { flex: none; display: block; max-width: 100%; min-height: 32px; padding: var(--space-4) var(--space-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-color: var(--n-150); color: var(--n-600); font-size: var(--fs-sm); }
+.fit-tabs button[aria-pressed="true"] { background: var(--fill); border-color: var(--fill); color: var(--white); }
+.fit-pager { display: flex; align-items: center; flex: none; gap: var(--space-6); margin-left: auto; }
+.fit-pager button { width: 32px; min-height: 32px; padding: 0; font-size: var(--fs-xl); }
+.fit-position { min-width: 44px; text-align: center; color: var(--n-600); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+@media (min-width: 761px) and (min-height: 540px) {
+  html, body { height: 100%; overflow: hidden; }
+  .signed-out .login-layout { height: 100vh; }
+  .signed-out .login-intro { min-height: 0; }
+  .signed-out #error { position: fixed; inset: 0 0 auto; z-index: 2; }
+
+  /* Frame: sidebar, top bar and one area that fills what is left */
+  .app-shell:not(.signed-out) { height: 100vh; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .sidebar { gap: var(--space-24); padding-block: var(--space-20) var(--space-16); }
+  .sidebar nav, .nav-group { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+  .sidebar nav { gap: var(--space-20); }
+  .opening-links { flex: 1; min-height: 0; }
+  .opening-links .fit-pager button { background: transparent; border-color: var(--night-line); color: var(--night-text); }
+  .opening-links .fit-position { color: var(--night-text); }
+  .opening-links .nav-link { margin-bottom: var(--space-4); }
+  .app-shell:not(.signed-out) .workspace { display: flex; flex-direction: column; min-height: 0; }
+  .topbar { min-height: 54px; padding-block: var(--space-8); }
+  .app-shell:not(.signed-out) main { display: flex; flex: 1; flex-direction: column; width: 100%; min-height: 0; padding: var(--space-16) clamp(20px, 2.6vw, 40px); }
+  .app-shell:not(.signed-out) #page, .tab-workspace, .tab-panel:not([hidden]), .fit-page { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+  #error { flex: none; margin-bottom: var(--space-10); }
+
+  /* A region: pages of content with the page turner. Screens have it on top, lists below. */
+  .fit-host { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .list-column > .fit-host, .conversations-panel > .fit-host, .reader-column > .fit-host { flex: 1; }
+  .fit-flow { flex: 1; min-height: 0; padding: var(--space-4); overflow: hidden; column-count: 1; column-gap: var(--space-32); column-fill: auto; }
+  .fit-bar { flex: none; padding-top: var(--space-8); }
+  .tab-panel > .fit-bar, .fit-page > .fit-bar { order: -1; padding: 0 var(--space-4) var(--space-8); }
+  .reader > .fit-flow { padding: var(--space-16); }
+  .reader > .fit-bar { padding: var(--space-6) var(--space-12); border-top: 1px solid var(--n-150); }
+  .fit-flow [data-away] { display: none !important; }
+  .fit-sectioned .split-layout, .fit-sectioned .content-column, .fit-sectioned .context-column { display: block; }
+  .fit-flow > :last-child, .fit-flow .content-column > :last-child, .fit-flow .context-column > :last-child, .fit-sectioned section { margin-bottom: 0; }
+
+  /* One section that manages its own space takes the whole area */
+  .fit-filled { display: flex; flex-direction: column; column-count: auto; }
+  .fit-filled .split-layout, .fit-filled .content-column, .fit-filled .context-column { display: contents; }
+  .fit-fill { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 0; }
+  .fit-fill > .list-and-reader { flex: 1; grid-template-rows: minmax(0, 1fr); }
+  .mailbox { container: mailbox / inline-size; }
+  .activity-panel { container: activity / inline-size; }
+  .activity-panel { padding: var(--space-16) var(--space-20); }
+  .activity-panel > h2 { display: none; }
+  .mailbox { padding: var(--space-16); }
+
+  /* Where pages may break */
+  .fit-flow section, .fit-flow .profile-group, .fit-flow .question-card, .fit-flow .thread-message { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .fit-flow li, .fit-flow label, .fit-flow tr, .fit-flow blockquote, .fit-flow .actions, .fit-flow .stats-row, .fit-flow .attention-card, .fit-flow .nav-link,
+  .fit-flow .candidate-row, .fit-flow .conversation-row, .fit-flow .review-row, .fit-flow .opening-row, .fit-flow .dashboard-role-row, .fit-flow .shortlist-row,
+  .fit-flow .mail-row, .fit-flow .activity-row, .fit-flow .notification-row, .fit-flow .thread-message-header, .fit-flow .activity-facts, .fit-flow .editor-heading { break-inside: avoid; }
+  .fit-flow h2, .fit-flow h3, .fit-flow h4, .fit-flow legend, .fit-flow summary { break-after: avoid; }
+  .fit-flow p, .fit-flow pre { orphans: 2; widows: 2; }
+  .fit-flow pre, .fit-flow .upload-rejected { max-height: none; overflow: visible; }
+  .fit-flow textarea { max-height: 45vh; }
+
+  /* Tighter headings, so the work gets the height */
+  .page-heading, .opening-heading { flex: none; margin-bottom: var(--space-12); }
+  .page-heading h1, .opening-heading h1, .candidate-heading h1 { font-size: var(--fs-3xl); letter-spacing: -.6px; }
+  .page-heading .eyebrow { margin-bottom: var(--space-2); }
+  .page-subtitle { margin-top: var(--space-2); font-size: var(--fs-md); }
+  .candidate-heading .large-avatar { width: 44px !important; height: 44px !important; flex-basis: 44px !important; font-size: var(--fs-lg) !important; border-radius: var(--radius-12) !important; }
+  .journey-nav, .tab-bar { flex: none; margin-bottom: var(--space-10); }
+  .journey-steps { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .journey-step { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: space-between; align-items: start; min-height: 0; gap: var(--space-2) var(--space-6); padding: var(--space-6) var(--space-8); }
+  .journey-step strong, .journey-step small { min-width: 0; min-height: 0; overflow: hidden; }
+  .journey-step strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+  .journey-step small { display: block; text-overflow: ellipsis; white-space: nowrap; }
+  .journey-step small { grid-column: 1 / -1; }
+  .tab-bar { overflow: hidden; }
+  .tab-bar > button { min-height: 38px; padding-block: var(--space-8); }
+
+  /* Home and dashboard */
+  .conversation-home { margin-block: 0 var(--space-12); }
+  .conversation-intro { margin-bottom: var(--space-12); }
+  .conversation-intro .assistant-orb { display: none; }
+  .conversation-intro h1 { margin: 0; font-size: var(--fs-4xl); }
+  .prompt-composer { padding: var(--space-16); }
+  .recent-openings { padding: var(--space-12) 0 0; }
+  .dashboard-pipeline { padding: var(--space-16) var(--space-20); }
+  .stage-board { margin-top: var(--space-12); }
+  .stage-tile { min-height: 96px; padding: var(--space-10); gap: var(--space-4); }
+  .stage-tile strong { font-size: var(--fs-4xl); }
+
+  /* Conversations: people, then their messages */
+  .conversation-inbox.fit-fill { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: var(--space-16); }
+  .conversations-panel { display: flex; flex-direction: column; min-height: 0; margin: 0; padding: var(--space-12); }
+  .conversation-list { max-height: none; overflow: visible; }
+  .conversation-row { padding: var(--space-8); }
+  .conversation-row .row-copy small { margin-top: 0; }
+  .conversation-row .badge { margin-top: var(--space-2); }
+  .inbox-detail { display: flex; flex-direction: column; min-height: 0; }
+  .inbox-person { flex: none; padding: var(--space-10) var(--space-16); }
+}
+/* Many steps in little width: rows of five with the full name; the status stays in the tooltip. */
+@media (min-width: 761px) and (max-width: 1240px) and (min-height: 540px) {
+  .journey-steps { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .journey-step { align-items: center; padding-block: var(--space-4); }
+  .journey-step small { display: none; }
+}
+/* Not enough width for two columns: the list goes above the reader, one line for each message. */
+@media (min-width: 761px) and (min-height: 540px) {
+  @container activity (max-width: 520px) {
+    .fit-fill > .list-and-reader { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-10); }
+  }
+  @container mailbox (max-width: 640px) {
+    .fit-fill > .list-and-reader { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-10); }
+    button.mail-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-8); padding: var(--space-6) var(--space-8); }
+    .mail-row .mail-row-top { grid-column: 1 / -1; }
+  }
+}
+@media (min-width: 1500px) {
+  .app-shell:not(.signed-out) main { max-width: 1760px; }
+}
+/* Phones and very short windows: one natural page, with long lists kept to a box. */
+@media (max-width: 760px), (max-height: 539px) {
+  .list-and-reader { grid-template-columns: minmax(0, 1fr); }
+  .mail-list, .activity-list, .conversation-list { max-height: 340px; overflow-y: auto; }
+  .reader { padding: var(--space-16); }
+}
+@media (max-width: 680px) {
+  .sidebar .brand { width: 190px; }
+  .login-brand { width: 160px; }
+}
+
+/* An opening's offer: what is used, and the upgrade request */
+.usage-panel { margin: var(--space-12) 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8) var(--space-16); }
+.usage-panel p { margin: 0; }
+.usage-panel > div { flex: 1 1 260px; }
+.upgrade-dialog { width: min(94vw, 480px); max-height: 92vh; padding: var(--space-24); overflow-y: auto; border: 1px solid var(--n-200); border-radius: var(--radius-16); background: var(--surface); color: var(--n-900); box-shadow: var(--shadow-modal); }
+.upgrade-dialog::backdrop { background: var(--overlay); }
+.upgrade-dialog fieldset { display: grid; gap: var(--space-8); margin: 0; padding: 0; border: 0; }
+.upgrade-dialog legend { margin-bottom: var(--space-8); font-weight: var(--fw-semibold); }
+.upgrade-choice { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-12); border: 1px solid var(--n-200); border-radius: var(--radius-10); cursor: pointer; }
+.upgrade-choice:has(:checked) { border-color: var(--brand); background: var(--b-50); }
+.upgrade-choice input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
+.upgrade-choice span { display: grid; gap: var(--space-2); }
+.upgrade-dialog .actions { justify-content: flex-end; }
+.team-list { display: grid; gap: var(--space-10); margin: var(--space-12) 0; padding: 0; list-style: none; }
+.team-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.team-list li > div { display: grid; flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }

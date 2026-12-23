@@ -1,13 +1,15 @@
 .candidate-portal { min-height: 100vh; background: var(--n-50); color: var(--n-900); }
-.portal-header { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); padding: var(--space-16) clamp(18px, 5vw, 70px); border-bottom: 1px solid var(--n-150); background: var(--white); }
+.portal-header { display: flex; justify-content: space-between; align-items: center; gap: var(--space-16); padding: var(--space-16) clamp(18px, 5vw, 70px); border-bottom: 1px solid var(--n-150); background: var(--surface); }
 .portal-brand { display: flex; gap: var(--space-12); align-items: center; font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: var(--fw-semibold); line-height: 1.2; }
 .portal-brand small { display: block; font-family: var(--font-body); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--n-500); margin-top: var(--space-4); }
+.portal-brand .brand-logo { width: 150px; }
+.portal-brand > small { margin: 0; padding-left: var(--space-12); border-left: 1px solid var(--n-200); font-size: var(--fs-sm); }
 .portal-private { display: flex; align-items: center; gap: var(--space-8); color: var(--n-500); font-size: var(--fs-sm); }
 .portal-main { width: min(100% - 32px, 760px); padding: var(--space-24) 0 var(--space-28); margin: 0 auto; }
 .portal-step-list { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 0 var(--space-20); padding: 0; gap: var(--space-8); list-style: none; }
 .portal-step-list li { display: flex; flex-direction: column; align-items: center; gap: var(--space-8); padding: var(--space-8) var(--space-4); font-size: var(--fs-xs); color: var(--n-500); border: 0; text-align: center; }
 .portal-step-list li.current { color: var(--b-600); font-weight: var(--fw-semibold); }
-.portal-card { border-radius: var(--radius-20); padding: clamp(20px, 3.4vw, 28px); border: 1px solid var(--n-150); background: var(--white); margin: 0; box-shadow: var(--shadow-card); }
+.portal-card { border-radius: var(--radius-20); padding: clamp(20px, 3.4vw, 28px); border: 1px solid var(--n-150); background: var(--surface); margin: 0; box-shadow: var(--shadow-card); }
 .portal-heading { margin-bottom: var(--space-24); }
 .portal-heading h1 { font-size: var(--fs-title-portal); letter-spacing: -1.1px; margin-top: var(--space-8); line-height: 1.2; }
 .portal-heading p { color: var(--n-500); margin: var(--space-10) 0 0; font-size: var(--fs-base); }
@@ -76,9 +78,11 @@
 /* M8: email code, camera and timed questions */
 .portal-note { margin: var(--space-12) 0; font-size: var(--fs-lg); }
 .portal-code { display: flex; gap: var(--space-10); align-items: center; margin-top: var(--space-16); }
-.portal-code input { width: 10ch; font-size: var(--fs-3xl); letter-spacing: 0.25em; text-align: center; padding: var(--space-8) var(--space-10); border: 1px solid var(--night-text); border-radius: var(--radius-10); }
+.portal-code input { width: 10ch; font-size: var(--fs-3xl); letter-spacing: 0.25em; text-align: center; padding: var(--space-8) var(--space-10); border: 1px solid var(--line-strong); border-radius: var(--radius-10); }
 .portal-camera { display: flex; justify-content: center; margin: var(--space-16) 0; }
 .portal-camera video, .portal-camera img { width: 100%; max-width: 480px; border-radius: var(--radius-12); background: var(--media); }
 .portal-selfview { width: 160px; border-radius: var(--radius-10); background: var(--media); }
 .portal-clocks { margin-top: var(--space-10); color: var(--n-800); }
 .portal-clocks strong { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 520px) { .portal-brand .brand-logo { width: 110px; } }
