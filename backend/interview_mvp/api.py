@@ -24,6 +24,7 @@ from starlette.concurrency import run_in_threadpool
 from .admin import Admin
 from .team import Teams
 from .trials import DAY, REQUESTS_PER_CLIENT, Trials, forget_old_requests
+from .failures import describe
 from .deployment import deployment_from_env, is_hosted, legal_from_env, staff_mfa_required
 from .scanning import configured_upload_scanner, file_problem
 from .database import Database, WorkflowError, audit
@@ -97,6 +98,8 @@ LIMIT_WINDOW_SECONDS = 15 * 60
 FAILED_SIGN_INS_PER_ACCOUNT = 5
 FAILED_SIGN_INS_PER_CLIENT = 20
 INVALID_LINKS_PER_CLIENT = 30
+LOOP_RETRY_SECONDS = 5             # a background loop that fails waits this long, then twice as long each time ...
+LOOP_RETRY_LIMIT = 5 * 60           # ... up to this
 
 
 class Command(BaseModel):
@@ -472,20 +475,22 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
         "INTERVIEW_EMAIL_WEBHOOK_SECRET", "",
     )
 
-    async def process_work(worker):
-        while True:
-            worked = await run_in_threadpool(worker.run_once)
-            await asyncio.sleep(0 if worked else 0.5)
-
-    async def keep_running(loop, idle_seconds):
-        """For loops that only prepare or report: one bad pass is logged and the next one still runs."""
+    async def keep_running(name, step, idle_seconds, busy_seconds=0.1):
+        """Every background loop runs here. A pass that fails (a locked or restarting database, say) is logged and tried
+        again, because a loop that ends stays ended until the process restarts, and nothing else would show it."""
+        failures = 0
         while True:
             try:
-                worked = await run_in_threadpool(loop.run_once)
-            except Exception:
-                logging.getLogger(__name__).exception("%s failed; it will run again", type(loop).__name__)
-                worked = False
-            await asyncio.sleep(0.1 if worked else idle_seconds)
+                pause = busy_seconds if await run_in_threadpool(step) else idle_seconds
+                failures = 0
+            except Exception as error:
+                pause = min(LOOP_RETRY_SECONDS * 2 ** min(failures, 10), LOOP_RETRY_LIMIT)
+                failures += 1
+                logging.getLogger(__name__).error("Background loop %s failed; trying again in %s seconds: %s", name, pause, describe(error))
+            await asyncio.sleep(pause)
+
+    def process_work(name, worker):
+        return keep_running(name, worker.run_once, 0.5, 0)
 
     @asynccontextmanager
     async def lifespan(_):
@@ -495,7 +500,7 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
             return
         worker_tasks = []
         if generate_profiles:
-            worker_tasks.append(asyncio.create_task(process_work(DraftWorker(database, configured_generator()))))
+            worker_tasks.append(asyncio.create_task(process_work("job drafts", DraftWorker(database, configured_generator()))))
         handlers = {}
         if parse_resumes:
             model_reader = configured_resume_reader()
@@ -508,42 +513,38 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
                 "screening_review", screening_result=run_screening(database, work, evaluator),
             )
             # Its own worker: an agent run takes tens of seconds and must not hold up resume parsing or email.
-            worker_tasks.append(asyncio.create_task(process_work(Worker(database, {"agent_run": agent_run_handler(database)}))))
+            worker_tasks.append(asyncio.create_task(process_work("screening agent", Worker(database, {"agent_run": agent_run_handler(database)}))))
         if run_agents:
-            worker_tasks.append(asyncio.create_task(process_work(Worker(database, {"agent_task": agent_task_handler(database)}))))
-            worker_tasks.append(asyncio.create_task(keep_running(OpeningAgentWorker(database), 2)))
+            worker_tasks.append(asyncio.create_task(process_work("candidate agents", Worker(database, {"agent_task": agent_task_handler(database)}))))
+            worker_tasks.append(asyncio.create_task(keep_running("opening agents", OpeningAgentWorker(database).run_once, 2)))
         if dispatch_email and mail is not None:
             handlers["candidate_email"] = lambda work: WorkResult(provider_reference=mail.send(work))
         if handlers:
-            worker_tasks.append(asyncio.create_task(process_work(Worker(database, handlers))))
+            worker_tasks.append(asyncio.create_task(process_work("resumes, screening and email", Worker(database, handlers))))
         if assessment_processing:
-            worker_tasks.append(asyncio.create_task(process_work(AssessmentWorker(database, transcriber, answer_evaluator))))
+            worker_tasks.append(asyncio.create_task(process_work("voice answers", AssessmentWorker(database, transcriber, answer_evaluator))))
         if run_agents and any(switch != "off" for switch in agent_switches().values()):
-            worker_tasks.append(asyncio.create_task(keep_running(Orchestrator(database), 2)))
+            worker_tasks.append(asyncio.create_task(keep_running("orchestrator", Orchestrator(database).run_once, 2)))
         reporter = configured_reporter(database)
         if reporter is not None:
-            worker_tasks.append(asyncio.create_task(keep_running(reporter, 10)))
-        async def expire_images():
-            while True:
-                await run_in_threadpool(expire_identity_images, database)
-                await run_in_threadpool(forget_old_requests, database)
-                await asyncio.sleep(60 * 60)
-        worker_tasks.append(asyncio.create_task(expire_images()))
+            worker_tasks.append(asyncio.create_task(keep_running("usage reports", reporter.run_once, 10)))
+
+        # These return nothing, so each waits its full interval between passes.
+        def expire_images():
+            expire_identity_images(database)
+
+        def forget_requests():
+            forget_old_requests(database)
+
         def release_expired_holds():
             with database.connect(write=True) as connection:
                 expire_holds(connection)
 
-        async def release_holds():
-            while True:
-                await run_in_threadpool(release_expired_holds)
-                await asyncio.sleep(60)
-        worker_tasks.append(asyncio.create_task(release_holds()))
+        worker_tasks.append(asyncio.create_task(keep_running("identity image expiry", expire_images, 60 * 60)))
+        worker_tasks.append(asyncio.create_task(keep_running("trial request expiry", forget_requests, 60 * 60)))
+        worker_tasks.append(asyncio.create_task(keep_running("interview hold expiry", release_expired_holds, 60)))
         if getattr(mail, "polling_enabled", False):
-            async def consume_email_events():
-                while True:
-                    worked = await run_in_threadpool(mail.poll, database)
-                    await asyncio.sleep(0.1 if worked else 1.0)
-            worker_tasks.append(asyncio.create_task(consume_email_events()))
+            worker_tasks.append(asyncio.create_task(keep_running("email events", lambda: mail.poll(database), 1.0)))
         try:
             yield
         finally:

@@ -1,11 +1,13 @@
 from dataclasses import dataclass
 import getpass
 import json
+import logging
 import time
 from typing import Callable
 
 from .database import Database, WorkflowError, audit, identifier, one, timestamp
 from .email_provider import EmailRateLimited, EmailRejected, provider_id
+from .failures import describe
 from .email_records import EMAIL_TASKS, email_payload, record_acceptance
 from .model_telemetry import model_context
 from .operations import agents_paused, dispatch_paused
@@ -17,6 +19,7 @@ from .screening_rules import ScreeningFailure, ScreeningResult
 from .workflow import STAGE_TRANSITIONS, application_for, apply_stage, change_task_status, task_is_current
 
 
+logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
 LEASE_SECONDS = 120
 AGENT_TASKS = {"agent_run", "agent_task"}
@@ -138,7 +141,8 @@ class Worker:
             self.finish(work, known_unsent_failure=True, failure_message=str(error))
         except (ResumeParseError, ScreeningFailure) as error:
             self.finish(work, failure_message=str(error))
-        except Exception:
+        except Exception as error:
+            logger.error("Task %s (%s) failed unexpectedly: %s", work.task_id, work.kind, describe(error))
             self.finish(work)
         else:
             self.finish(work, result)

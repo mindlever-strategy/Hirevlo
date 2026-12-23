@@ -1,13 +1,16 @@
 import json
+import logging
 import time
 
 from .database import Database, WorkflowError, audit, encode, identifier, one, timestamp
+from .failures import describe
 from .model_telemetry import model_context
 from .profile_generator import DraftSuggestion
 from .profile_schema import JobProfile, ambiguity_questions, approval_issues, clarification_key, merged_questions, profile_from_record
 from .workflow import change_task_status, check_opening_state, check_version, opening_for
 
 
+logger = logging.getLogger(__name__)
 DRAFT_STATES = {"draft", "active"}
 GENERATION_TIMEOUT = 120
 
@@ -193,7 +196,8 @@ class DraftWorker:
                 [item.model_copy(update={"answer": ""}) for item in profile.clarifications],
                 ambiguity_questions(profile),
             )
-        except Exception:
+        except Exception as error:
+            logger.error("Job draft %s failed: %s", work["id"], describe(error))
             self._finish(work, error="Draft generation failed. Edit the draft manually or request a new draft.")
         else:
             self._finish(work, profile=profile, source=suggestion.source)
