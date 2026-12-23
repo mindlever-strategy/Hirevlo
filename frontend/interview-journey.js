@@ -27,7 +27,7 @@ function candidateAssessmentPreview(opening, questions) {
   const content = node("div", null, { class: "assessment-candidate" });
   const close = iconButton("Close preview", () => dialog.close(), "quiet-button");
   const top = node("div", null, { class: "assessment-dialog-top" });
-  top.append(node("span", "BlaiseLogic · Candidate assessment", { class: "muted" }), close);
+  top.append(node("span", "HireVlo · Candidate assessment", { class: "muted" }), close);
   function update() {
     const position = node("div", null, { class: "assessment-position" });
     position.append(node("span", "Question " + (index + 1) + " of " + questions.length), node("progress", null, { value: index + 1, max: questions.length }));

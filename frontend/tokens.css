@@ -1,10 +1,14 @@
 /*
- * BlaiseLogic design tokens: the single source of truth for colour, type, spacing, radius, shadow and motion.
+ * HireVlo design tokens: the single source of truth for colour, type, spacing, radius, shadow and motion.
  * Every other stylesheet must use var(--token); tests/test_design_tokens.py fails on a stray hex colour,
- * font size, font weight, radius or spacing value, and on any text pair below WCAG AA (4.5:1).
+ * font size, font weight, radius or spacing value, and on any text pair below WCAG AA (4.5:1), in both themes.
+ * Light and dark: the scales flip in the dark block at the bottom. What must not flip (white text on a solid fill, the
+ * sidebar) uses --white, the fills and the night tokens. A card or field background is --surface, never --white.
  * Prefer the semantic aliases at the bottom for new work; the scales above are what they point to.
  */
 :root {
+  color-scheme: light;
+
   /* Neutral slate: text, borders and surfaces. n-400 and lighter are decoration only, never text. */
   --white: #ffffff;
   --n-25: #fafafe;
@@ -32,6 +36,15 @@
   --b-800: #3d3199;
   --b-900: #342c6b;
   --b-950: #292345;
+
+  /* Solid fills under white text. fill-bright is the lighter button; band is a full-width dark strip. */
+  --fill: #5749be;
+  --fill-hover: #3d3199;
+  --fill-bright: #7162df;
+  --band: #292345;
+  --selected: #292345;
+  --device: #23263d;
+  --line-strong: #c4c9df;
 
   /* Sidebar (dark surface) */
   --night-900: #20263c;
@@ -129,4 +142,57 @@
   --danger: var(--bad-700);
   --success: var(--ok-700);
   --warning: var(--warn-700);
+}
+
+/* Dark theme. theme.js sets data-theme before the page paints. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --n-25: #191c2a;
+  --n-50: #12141e;
+  --n-100: #272b3d;
+  --n-150: #2f344a;
+  --n-200: #3d4360;
+  --n-400: #737a98;
+  --n-500: #a3a9c2;
+  --n-600: #b1b7cd;
+  --n-700: #c3c8db;
+  --n-800: #d4d8e7;
+  --n-900: #eceef7;
+
+  --b-25: #1e1e30;
+  --b-50: #262440;
+  --b-100: #2f2b52;
+  --b-200: #433c76;
+  --b-300: #5c51a3;
+  --b-400: #7d70d0;
+  --b-500: #9485f0;
+  --b-600: #ada2f6;
+  --b-700: #bab1f9;
+  --b-800: #cac3fc;
+  --b-900: #dcd7ff;
+  --b-950: #ebe8ff;
+
+  --fill-hover: #6a5bd0;
+  --band: #211c3b;
+  --selected: #5749be;
+  --device: #454c6b;
+  --line-strong: #565d7d;
+
+  --ok-50: #16281f;
+  --ok-100: #1f3a2d;
+  --ok-700: #8fd7b1;
+  --warn-50: #2b2416;
+  --warn-100: #43371b;
+  --warn-700: #ebc981;
+  --bad-50: #311e22;
+  --bad-100: #48282c;
+  --bad-700: #f2a79f;
+
+  --shadow-card: 0 12px 40px rgb(0 0 0 / .22);
+  --shadow-accent: 0 6px 24px rgb(0 0 0 / .35);
+  --shadow-modal: 0 20px 100px rgb(0 0 0 / .6);
+  --overlay: rgb(5 6 12 / .72);
+
+  --surface: #1c1f2e;
 }

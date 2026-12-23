@@ -1,0 +1,190 @@
+/* The landing page's 3D diagrams, in plain CSS 3D. Loaded after site.css. Yellow still means quoted evidence, nothing else.
+   Heights off the page (translateZ) are the meaning: resume at the bottom, evidence above it, the person's decision on top. */
+.sprite { position: absolute; width: 0; height: 0; }
+.stage svg, .path svg, .steps svg, .gate svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Hero: a resume taken apart */
+.stage { display: grid; gap: var(--space-12); justify-items: center; perspective: 1900px; }
+.stack { --lean-x: 0; --lean-y: 0; position: relative; width: 340px; height: 400px; margin: var(--space-96) 0 var(--space-24); color: var(--text); transform-style: preserve-3d; transform: rotateX(calc(50deg - var(--lean-y) * 5deg)) rotateZ(calc(-32deg + var(--lean-x) * 7deg)); }
+.sheet { position: absolute; inset: 0; display: grid; align-content: start; gap: var(--space-12); padding: var(--space-24); border-radius: var(--radius-8); background: var(--surface); box-shadow: -18px 22px 0 var(--b-900), -40px 50px 60px var(--overlay); }
+:root[data-theme="dark"] .sheet { box-shadow: -18px 22px 0 var(--b-200), -40px 50px 60px var(--overlay); }
+.sheet strong { font-family: var(--font-display); font-size: var(--fs-3xl); line-height: 1; }
+.sheet mark { justify-self: start; min-width: 200px; padding: var(--space-4) var(--space-6); background: var(--warn-100); box-shadow: none; font-size: var(--fs-base); line-height: 1.3; }
+.sheet mark.active { box-shadow: 0 0 0 3px var(--warn-500); }
+.bar { height: 8px; border-radius: var(--radius-4); background: var(--n-150); }
+.bar.short { width: 60%; }
+.lifted { position: absolute; inset: 0; transform-style: preserve-3d; animation: lift 1.1s cubic-bezier(.2, .8, .2, 1) backwards; transform: translateZ(95px); }
+.card { position: absolute; left: 196px; display: flex; align-items: center; justify-content: space-between; gap: var(--space-10); width: 230px; min-height: 48px; padding: var(--space-8) var(--space-12); border: 0; border-radius: var(--radius-8); background: var(--surface); box-shadow: -5px 6px 0 var(--b-300), -16px 22px 26px var(--overlay); font-size: var(--fs-lg); font-weight: var(--fw-semibold); text-align: left; line-height: 1.2; transition: transform var(--motion-fast); }
+.card:hover, .card[aria-pressed="true"] { transform: translateZ(22px); }
+.card[aria-pressed="true"] { background: var(--warn-100); box-shadow: -5px 6px 0 var(--warn-500), -16px 22px 26px var(--overlay); }
+.card[aria-pressed="true"] b { color: var(--text); }
+.card b { flex: none; font-size: var(--fs-md); }
+.c-customers { top: 82px; }
+.c-process { top: 154px; }
+.c-notice { top: 246px; }
+.c-sql { top: 326px; outline: 2px dashed var(--bad-700); outline-offset: -2px; }
+.beam { position: absolute; left: 216px; width: 3px; height: 95px; background: var(--warn-500); transform-origin: 50% 100%; transform: rotateX(-90deg); animation: grow 1.1s cubic-bezier(.2, .8, .2, 1) backwards; }
+.b-customers { top: 12px; }
+.b-process { top: 84px; }
+.b-notice { top: 176px; }
+.verdict-plate { position: absolute; left: 60px; top: -96px; display: grid; gap: var(--space-12); width: 280px; padding: var(--space-16); border-radius: var(--radius-12); background: var(--fill); color: var(--white); box-shadow: -7px 8px 0 var(--night-700), -26px 34px 40px var(--overlay); transform: translateZ(190px); animation: rise 1.3s cubic-bezier(.2, .8, .2, 1) backwards; }
+.verdict-plate p { display: flex; align-items: center; gap: var(--space-8); font-family: var(--font-display); font-size: var(--fs-2xl); }
+.verdict-plate svg { width: 26px; height: 26px; }
+.verdict-plate button { color: var(--text); }
+.verdict-plate .yes { border-color: var(--on-brand-muted); background: var(--on-brand-muted); color: var(--fill); }
+.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-8) var(--space-20); color: var(--on-brand-muted); font-size: var(--fs-lg); counter-reset: layer; }
+.legend li { display: flex; align-items: center; gap: var(--space-8); counter-increment: layer; }
+.legend li::before { content: counter(layer); display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid currentColor; border-radius: 50%; font-size: var(--fs-md); }
+.readout { min-height: 3em; color: var(--white); font-size: var(--fs-lg); text-align: center; }
+@keyframes lift { from { transform: translateZ(2px); opacity: 0; } }
+@keyframes grow { from { height: 0; opacity: 0; } }
+@keyframes rise { from { transform: translateZ(2px); opacity: 0; } }
+
+/* Blocks: the hiring path and the hard questions */
+.path li { justify-items: start; }
+.track.path { align-items: end; min-height: 330px; }
+.track.path li { padding: 0 var(--space-12) 0 0; }
+.track.path li::before, .track.path li::after { display: none; }
+.track.path li > span:not(.cube) { min-height: 5.6em; font-size: var(--fs-lg); line-height: 1.4; }
+.cube { position: relative; display: block; width: 84px; height: calc(64px + var(--step, 0) * 22px); margin: var(--space-48) 0 var(--space-32) var(--space-24); transform-style: preserve-3d; transform: rotateX(-26deg) rotateY(-38deg); transition: transform var(--motion-fast); }
+.path li:hover .cube { transform: rotateX(-26deg) rotateY(-24deg); }
+.cube i, .column i { position: absolute; display: grid; place-items: center; }
+.cube .front { inset: 0; background: var(--fill); color: var(--white); transform: translateZ(42px); }
+.cube .side { inset: 0; background: var(--night-700); transform: rotateY(90deg) translateZ(42px); }
+.cube .top { top: -42px; left: 0; width: 84px; height: 84px; background: var(--b-300); transform: rotateX(90deg); }
+.cube svg { width: 42px; height: 42px; }
+.path li:nth-child(2) { --step: 1; }
+.path li:nth-child(3) { --step: 2; }
+.path li:nth-child(4) { --step: 3; }
+.path li:nth-child(5) { --step: 4; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-32); margin-top: var(--space-24); }
+.path.tiles li { --step: 0; display: grid; align-content: start; gap: var(--space-8); }
+.tiles strong { font-family: var(--font-display); font-size: var(--fs-2xl); line-height: 1.2; }
+.tiles li > span:not(.cube) { color: var(--on-brand-muted); font-size: var(--fs-lg); }
+
+/* Voice round: the laptop. --shut goes from 1 (nearly closed) to 0 (open) as the page scrolls; landing.js sets it. */
+.voice3d { position: relative; display: grid; justify-items: center; background: radial-gradient(60% 50% at 50% 42%, var(--surface), transparent), var(--b-100); overflow: clip; }
+.voice3d .intro { justify-items: center; margin-bottom: var(--space-40); text-align: center; }
+.voice3d .picker { justify-content: center; margin: 0 0 var(--space-56); }
+.desk { --shut: 0; position: relative; width: min(680px, 80%); margin-bottom: var(--space-56); perspective: 2600px; perspective-origin: 50% 30%; }
+.desk::after { content: ""; position: absolute; z-index: -1; left: -14%; right: -14%; bottom: -5%; height: 16%; border-radius: 50%; background: var(--overlay); filter: blur(34px); }
+.voice3d { isolation: isolate; }
+.lid { position: relative; padding: var(--space-12) var(--space-12) var(--space-16); border-radius: var(--radius-20) var(--radius-20) var(--radius-4) var(--radius-4); background: linear-gradient(var(--media), var(--media)) padding-box, linear-gradient(100deg, var(--night-muted), var(--on-brand-muted) 30%, var(--n-500) 55%, var(--night-text)) border-box; border: 2px solid transparent; box-shadow: 0 0 90px color-mix(in srgb, var(--fill-bright) 30%, transparent); transform-origin: 50% 100%; transform: rotateX(calc(1deg - var(--shut) * 66deg)); }
+.camera { position: absolute; z-index: 1; top: 3px; left: 50%; width: 6px; height: 6px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, var(--b-500), var(--night-900) 60%); }
+.screen { position: relative; overflow: hidden; border-radius: var(--radius-8); background: var(--media); filter: brightness(calc(1 - var(--shut) * .7)); }
+.screen > div { position: relative; }
+.screen img { display: block; width: 100%; }
+.screen::after { content: ""; position: absolute; inset: 0; background: linear-gradient(112deg, transparent 52%, color-mix(in srgb, var(--on-brand-muted) 20%, transparent) 52.3%, transparent 78%); pointer-events: none; }
+:root:not([data-theme="dark"]) .screen .dark-only, :root[data-theme="dark"] .screen .light-only { display: none; }
+.live { position: absolute; inset: 0; width: 100%; height: 100%; }
+.live rect { fill: var(--surface); }
+.live text { fill: var(--n-800); font-family: var(--font-display); font-weight: var(--fw-bold); }
+.pulse { fill: none; stroke: var(--bad-700); stroke-width: 4; transform-origin: 720px 619px; animation: pulse 2s ease-out infinite; }
+@keyframes pulse { from { transform: scale(.9); opacity: .7; } to { transform: scale(1.5); opacity: 0; } }
+.deck { position: relative; aspect-ratio: 3 / 2; margin-bottom: -40%; transform-style: preserve-3d; transform-origin: 50% 0; transform: rotateX(73deg); }
+.deck img { display: block; width: 100%; height: 100%; }
+.lip { position: absolute; top: 100%; left: 0; width: 100%; height: 15px; border-radius: 0 0 var(--radius-16) var(--radius-16); background: radial-gradient(8% 60% at 50% 0, var(--n-500) 98%, transparent), linear-gradient(var(--night-text), var(--night-muted) 40%, var(--night-800)); transform-origin: 50% 0; transform: rotateX(-90deg); }
+.chip { position: absolute; display: flex; align-items: center; gap: var(--space-10); padding: var(--space-12) var(--space-16); border: 1px solid color-mix(in srgb, var(--b-400) 45%, transparent); border-radius: var(--radius-16); background: color-mix(in srgb, var(--surface) 72%, transparent); box-shadow: var(--shadow-accent); backdrop-filter: blur(14px) saturate(1.5); font-size: var(--fs-lg); font-weight: var(--fw-semibold); white-space: nowrap; animation: float 6s ease-in-out infinite; }
+.chip[hidden] { display: none; }
+.chip svg { width: 24px; height: 24px; fill: none; stroke: var(--brand); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.chip.left { top: 16%; left: -25%; }
+.chip.right { top: 50%; right: -25%; animation-delay: -3s; }
+@keyframes float { 50% { transform: translateY(-10px); } }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(980px, 100%); }
+.steps li { position: relative; display: grid; justify-items: center; gap: var(--space-12); text-align: center; font-size: var(--fs-xl); line-height: 1.25; }
+.steps svg { z-index: 1; box-sizing: border-box; width: 64px; height: 64px; padding: var(--space-16); border-radius: 50%; background: var(--fill); color: var(--white); }
+.steps li + li::before { content: ""; position: absolute; top: 31px; right: 50%; width: 100%; border-top: 3px dashed var(--b-400); }
+
+/* Who decides: every line runs into a person */
+.gate { width: 100%; border-collapse: collapse; }
+.gate th { padding: 0 0 var(--space-12); font-family: var(--font-display); font-size: var(--fs-3xl); text-align: left; }
+.gate th:last-child { padding-left: var(--space-32); }
+.gate tbody td:not(.pillar) { width: 41%; padding: var(--space-6) 0; }
+.gate tbody td:not(.pillar) { background: linear-gradient(var(--b-300), var(--b-300)) 0 50% / 100% 3px no-repeat; }
+.gate td span { position: relative; display: inline-block; padding: var(--space-12) var(--space-16); border-radius: var(--radius-8); background: var(--n-100); line-height: 1.3; }
+.gate tbody td:last-child { padding-left: var(--space-32); background-size: var(--space-32) 3px; }
+.gate tbody td:last-child span { background: var(--selected); color: var(--white); font-weight: var(--fw-semibold); }
+.gate .pillar { width: 18%; height: 1px; }
+.column { position: relative; width: 116px; height: 100%; min-height: 400px; margin: 0 auto; transform-style: preserve-3d; transform: rotateX(-14deg) rotateY(-30deg); }
+.column .front { inset: 0; align-content: center; gap: var(--space-12); background: var(--fill); color: var(--white); transform: translateZ(58px); }
+.column .side { inset: 0; background: var(--night-700); transform: rotateY(90deg) translateZ(58px); }
+.column .top { top: -58px; left: 0; width: 116px; height: 116px; background: var(--b-300); transform: rotateX(90deg); }
+.column svg { width: 60px; height: 60px; }
+.column b { font-family: var(--font-display); font-size: var(--fs-2xl); font-style: normal; }
+
+/* Finish: glass, light and depth */
+section[id] { scroll-margin-top: var(--space-64); }
+.hero, .closing { position: relative; isolation: isolate; overflow: clip; background: var(--band); }
+.hero::before, .closing::before { content: ""; position: absolute; z-index: -1; inset: -20%; background: radial-gradient(30% 42% at 72% 38%, color-mix(in srgb, var(--fill-bright) 70%, transparent), transparent), radial-gradient(26% 36% at 90% 74%, color-mix(in srgb, var(--fill) 80%, transparent), transparent), radial-gradient(30% 34% at 12% 92%, color-mix(in srgb, var(--fill) 65%, transparent), transparent); animation: drift 18s ease-in-out infinite alternate; }
+@keyframes drift { to { transform: translate3d(-5%, 4%, 0) scale(1.12); } }
+.stack::before { content: ""; position: absolute; inset: -220px; background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--on-brand-muted) 20%, transparent) 0 1px, transparent 1px 48px), repeating-linear-gradient(90deg, color-mix(in srgb, var(--on-brand-muted) 20%, transparent) 0 1px, transparent 1px 48px); mask-image: radial-gradient(closest-side, var(--media), transparent); transform: translateZ(-24px); }
+/* The reading light: AI going down the resume */
+.sheet { overflow: hidden; }
+.sheet::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 90px; border-bottom: 2px solid var(--fill-bright); background: linear-gradient(transparent, color-mix(in srgb, var(--fill-bright) 32%, transparent)); transform: translateY(-100px); animation: read 5s ease-in-out infinite; }
+@keyframes read { 55%, 100% { transform: translateY(410px); } }
+.verdict-plate { background: linear-gradient(130deg, var(--fill-bright), var(--fill) 60%); }
+.cube .front, .column .front { background: linear-gradient(150deg, var(--fill-bright), var(--fill) 65%); }
+.cube .side, .column .side { background: linear-gradient(200deg, var(--night-700), var(--night-900)); }
+.cube .top, .column .top { background: linear-gradient(135deg, var(--on-brand-muted), var(--fill-bright)); }
+.track .cube { animation: build .7s cubic-bezier(.2, .9, .25, 1.15) backwards; animation-delay: calc(var(--step, 0) * 90ms); }
+@keyframes build { from { height: 0; opacity: 0; } }
+/* Work travelling to a person, and decisions coming out */
+.gate tbody td:not(.pillar) { position: relative; }
+.gate tbody td:not(.pillar)::before { content: ""; position: absolute; top: calc(50% - 5px); left: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--b-500); box-shadow: 0 0 14px var(--b-500); animation: travel 4s ease-in infinite; }
+.gate tbody td:last-child::before { animation-name: leave; }
+.gate tr:nth-child(2) td::before { animation-delay: -2.6s; }
+.gate tr:nth-child(3) td::before { animation-delay: -1.2s; }
+.gate tr:nth-child(4) td::before { animation-delay: -3.3s; }
+.gate tr:nth-child(5) td::before { animation-delay: -1.9s; }
+.gate tr:nth-child(6) td::before { animation-delay: -.6s; }
+@keyframes travel { from { left: 0; } 60%, 100% { left: 100%; } 55% { opacity: 1; } 60%, 100% { opacity: 0; } }
+@keyframes leave { 0%, 60% { left: 0; opacity: 0; } 65% { opacity: 1; } 85%, 100% { left: var(--space-32); opacity: 0; } }
+.trust { background: var(--n-50); color: var(--text); }
+.tiles { gap: var(--space-20); margin-top: var(--space-40); }
+.path.tiles li { padding: var(--space-24); border: 1px solid var(--border); border-radius: var(--radius-20); background: radial-gradient(70% 50% at 25% 0, var(--b-100), transparent), var(--surface); box-shadow: var(--shadow-card); transition: transform var(--motion-fast), border-color var(--motion-fast); }
+.path.tiles li:hover { border-color: var(--b-400); transform: translateY(-4px); }
+.tiles li > span:not(.cube) { color: var(--n-600); }
+.closing { color: var(--white); }
+.site-footer { border-top: 0; }
+/* landing.js adds .wait to what is still below the window, and takes it off as it comes into view. */
+.reveal { transition: opacity calc(var(--motion-fast) * 4), transform calc(var(--motion-fast) * 4); }
+.reveal.wait { opacity: 0; transform: translateY(28px); }
+
+@media (max-width: 1000px) {
+  .stack { margin-top: var(--space-96); }
+}
+@media (max-width: 1180px) and (min-width: 1001px) {
+  .stack { zoom: .84; }
+}
+@media (max-width: 1100px) {
+  .chip.left { left: -10%; }
+  .chip.right { right: -10%; }
+}
+@media (max-width: 760px) {
+  .stack { left: -40px; zoom: .56; }
+  .sheet mark, .card, .card b { font-size: var(--fs-xl); }
+  .track.path { gap: var(--space-24); }
+  .track.path li, .path.tiles li { --step: 0; display: grid; grid-template-columns: 116px minmax(0, 1fr); column-gap: var(--space-16); padding: 0; }
+  .path li .cube { grid-row: 1 / span 2; zoom: .7; margin: var(--space-40) var(--space-28) var(--space-20); }
+  .path li > strong { align-self: end; }
+  .track.path li > span:not(.cube) { min-height: 0; }
+  .tiles { grid-template-columns: minmax(0, 1fr); gap: var(--space-16); }
+  .path.tiles li { padding: var(--space-12); }
+  .desk { width: 86%; margin-bottom: var(--space-40); }
+  .chip { display: none; }
+  .lid { padding: var(--space-6) var(--space-6) var(--space-8); border-radius: var(--radius-10) var(--radius-10) var(--radius-4) var(--radius-4); }
+  .camera { top: 1px; width: 4px; height: 4px; }
+  .lip { height: 8px; }
+  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-28) 0; }
+  .steps li:nth-child(3)::before { display: none; }
+  .gate th { font-size: var(--fs-xl); }
+  .gate td span { padding: var(--space-8) var(--space-10); font-size: var(--fs-base); }
+  .gate th:last-child, .gate tbody td:last-child { padding-left: var(--space-12); }
+  .column { zoom: .36; }
+  .column b { display: none; }
+  .column svg { width: 84px; height: 84px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; }
+  .sheet::after, .gate td::before { display: none; }
+}

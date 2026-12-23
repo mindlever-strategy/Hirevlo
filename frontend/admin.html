@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#20263c">
+  <meta name="robots" content="noindex">
+  <title>HireVlo · Admin</title>
+  <link rel="icon" type="image/png" href="/assets/hirevlo-mark.png">
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/tokens.css">
+  <link rel="stylesheet" href="/assets/theme.css">
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/admin.css">
+  <script src="/assets/ui.js" defer></script>
+  <script src="/assets/prices.js" defer></script>
+  <script src="/assets/admin.js" defer></script>
+</head>
+<body>
+  <div class="app-shell signed-out" id="shell">
+    <aside class="sidebar" hidden>
+      <a class="brand" href="#overview"><img class="brand-logo" src="/assets/hirevlo-dark.png" width="720" height="180" alt="HireVlo admin home"></a>
+      <nav aria-label="Admin"><div class="primary-navigation" id="admin-nav"></div></nav>
+      <div class="sidebar-footer">Candidate details are never shown here</div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar" hidden><div class="breadcrumb">Admin</div><button class="theme-toggle" type="button"><span class="light-only"><span aria-hidden="true">☾</span> <span class="theme-name">Dark mode</span></span><span class="dark-only"><span aria-hidden="true">☀</span> <span class="theme-name">Light mode</span></span></button><div class="account" id="account"></div></header>
+      <main>
+        <p id="notice" class="alert alert-success admin-notice" role="status" hidden></p>
+        <div id="page"></div>
+      </main>
+    </div>
+  </div>
+  <dialog class="admin-dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
+</body>
+</html>

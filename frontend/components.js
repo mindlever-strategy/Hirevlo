@@ -5,7 +5,7 @@ async function readTokens() {
   const css = await (await fetch("/assets/tokens.css", { cache: "no-store" })).text();
   const groups = [];
   let current = null;
-  for (const line of css.slice(css.indexOf(":root")).split("\n")) {
+  for (const line of css.slice(css.indexOf(":root"), css.indexOf(":root[")).split("\n")) {
     const heading = line.match(/^\s*\/\*\s*(.+?)\s*\*\/\s*$/);
     if (heading) {
       current = { title: heading[1], tokens: [] };

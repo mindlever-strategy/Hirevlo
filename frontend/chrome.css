@@ -1,0 +1,41 @@
+/* The header, main buttons and footer of every public page: landing, pricing, trial, terms and privacy. Loaded after the page's own
+   base stylesheet. Tokens only (tests/test_design_tokens.py). */
+.site-header, .site-footer { box-sizing: border-box; padding-left: max(5vw, var(--space-16), calc((100vw - 1240px) / 2)); padding-right: max(5vw, var(--space-16), calc((100vw - 1240px) / 2)); font-family: var(--font-body); line-height: 1.55; }
+.site-header p, .site-footer p { margin: 0; }
+.site-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); padding-top: var(--space-12); padding-bottom: var(--space-12); }
+.logo { flex: 0 1 150px; min-width: 100px; }
+.site-header nav, .site-footer nav { display: flex; align-items: center; gap: var(--space-24); font-size: var(--fs-lg); }
+:is(.site-header, .site-footer) nav a:not(.cta) { display: inline-flex; align-items: center; min-height: 44px; color: var(--n-800); text-decoration: none; }
+:is(.site-header, .site-footer) nav a:not(.cta):hover, .site-header nav [aria-current] { text-decoration: underline; text-underline-offset: 6px; }
+.site-header { position: sticky; top: 0; z-index: 5; border-bottom: 1px solid color-mix(in srgb, var(--n-400) 25%, transparent); background: color-mix(in srgb, var(--surface) 80%, transparent); backdrop-filter: blur(16px) saturate(1.6); }
+
+.cta { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: var(--space-10) var(--space-20); border: 2px solid var(--fill); border-radius: var(--radius-8); background: var(--fill); color: var(--white); font-weight: var(--fw-semibold); text-decoration: none; white-space: nowrap; transition: background var(--motion-fast); }
+.cta:hover { background: var(--fill-hover); }
+.cta.on-dark { border-color: var(--white); background: var(--white); color: var(--fill); }
+.cta.on-dark:hover { background: var(--on-brand-muted); }
+.cta.outline { background: var(--surface); color: var(--b-700); }
+.cta.outline:hover { background: var(--b-50); }
+.cta:not(.on-dark) { border-color: transparent; background: linear-gradient(var(--fill-bright), var(--fill)) border-box; box-shadow: var(--shadow-accent), inset 0 1px 0 color-mix(in srgb, var(--on-brand-muted) 45%, transparent); }
+.cta:not(.on-dark):hover { background: var(--fill-hover); }
+
+.site-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8) var(--space-24); padding-top: var(--space-20); padding-bottom: var(--space-20); border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--fs-base); }
+.legal-links { display: contents; }
+/* The large logo at the foot, as on blaiselogic.com. The logo file is the stencil; the slanted layer keeps the V violet. */
+.wordmark { flex: 1 0 100%; margin-bottom: var(--space-12); padding: var(--space-64) 0 var(--space-56); border-bottom: 1px solid var(--border); }
+.wordmark i { display: block; width: min(860px, 100%); margin: 0 auto; aspect-ratio: 4 / 1; background: linear-gradient(69deg, transparent 72%, var(--fill-bright) 72%) 0 0 / 75.5% 100% no-repeat, linear-gradient(105deg, var(--n-200) 30%, var(--n-400) 50%, var(--n-200) 70%) 0 0 / 300% 100%; mask: url("/assets/hirevlo-dark.png") center / contain no-repeat; animation: sheen 9s ease-in-out infinite alternate; }
+@keyframes sheen { from { background-position: 0 0, 100% 0; } to { background-position: 0 0, 0 0; } }
+
+@media (max-width: 760px) {
+  .wide-only { display: none !important; }
+  .site-header nav { gap: var(--space-16); }
+  .site-header .cta { min-height: 44px; padding: var(--space-8) var(--space-12); }
+  .wordmark { padding: var(--space-40) 0 var(--space-32); }
+}
+/* Room for the logo, the main button and the theme switch; the pricing link is also in the hero. */
+@media (max-width: 440px) {
+  .site-header nav { flex: none; gap: var(--space-8); }
+  .site-header a[href="/pricing"] { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wordmark i { animation: none; }
+}

@@ -279,8 +279,8 @@ function login() {
     async (body) => { staff = await api("/session", { method: "POST", body }); },
   ));
   panel.className = "login-card";
-  const brand = node("div", null, { class: "login-brand" });
-  brand.append(node("img", null, { class: "brand-logo", src: "/assets/logo.png", width: 720, height: 174, alt: "BlaiseLogic Technology Private Limited" }));
+  const brand = node("a", null, { class: "login-brand", href: "/home" });
+  brand.append(...brandLogo("HireVlo home", true));
   const introduction = node("div", null, { class: "login-intro" });
   introduction.append(brand, node("div", null, { class: "login-art", "aria-hidden": "true" }),
     node("div", "Hiring, with clarity.", { class: "login-headline" }),
@@ -288,7 +288,7 @@ function login() {
   const layout = node("div", null, { class: "login-layout" });
   layout.append(introduction, node("div", null, { class: "login-side" }));
   layout.lastChild.append(panel);
-  page.replaceChildren(layout);
+  page.replaceChildren(themeToggle(), layout);
 }
 
 function signedIn() {
@@ -315,7 +315,7 @@ function signedIn() {
       clearFit();
       notificationDetails.clear();
       notificationOutcomes.clear();
-      history.replaceState(null, "", "/");
+      history.replaceState(null, "", "/app");
       await render();
     } catch (error) {
       message(error);
@@ -853,6 +853,7 @@ function openingView(opening, applications, criteria, events, batches, screening
   const stats = node("div", null, { class: "stats-row" });
   stats.append(stat("Candidates", applications.length), stat("Needs review", reviewCount),
     stat("Processing", queuedCount), stat("Exceptions", exceptionCount));
+  const allowance = usagePanel(opening, base);
   const people = new Map(applications.map(application => [application.id, application]));
   const tasks = section("Work in progress & exceptions", list(
     opening.tasks.map((task) => taskRow(task, base, recruiter &&
@@ -960,6 +961,9 @@ function openingView(opening, applications, criteria, events, batches, screening
   } else if (editable && !criteria.length) {
     next = attentionCard("Step 1 · Hiring requirements", "Describe the role requirements", "Prepare the role profile and its evaluation criteria so every candidate is assessed against the same expectations.",
       iconButton("Open role brief →", () => tabs.select("brief"), "primary"));
+  } else if (canInvite(opening) && !hasManager(opening)) {
+    next = attentionCard("Your team", "Invite a hiring manager", "Someone other than you approves the criteria before screening can begin. You can upload resumes meanwhile.",
+      iconButton("Invite a teammate →", () => inviteTeammate(opening, base), "primary"));
   } else if (editable && !applications.length) {
     next = attentionCard("Start candidate intake", "Upload your candidate pool", "Select one resume or an entire folder. You can import files while the role profile is awaiting approval.",
       iconButton("Bulk upload resumes →", () => tabs.select("intake"), "primary"));
@@ -988,7 +992,7 @@ function openingView(opening, applications, criteria, events, batches, screening
   } else {
     next = attentionCard("Role brief approved", "You're up to date", "Candidate progress and recruiter decisions are available in this opening.");
   }
-  const overview = columnLayout([attention, tasks], [pipeline, section("Hiring brief", pill(opening.active_criteria_id ? "Approved" : "Awaiting approval", opening.active_criteria_id ? "success" : "attention"),
+  const overview = columnLayout([attention, tasks], [pipeline, teamPanel(opening, base), section("Hiring brief", pill(opening.active_criteria_id ? "Approved" : "Awaiting approval", opening.active_criteria_id ? "success" : "attention"),
     node("p", "Screening follows the approved role criteria and evidence policy.", { class: "muted" }),
     iconButton("View role brief →", () => tabs.select("brief")))]);
   const workflowSteps = {
@@ -1017,7 +1021,7 @@ function openingView(opening, applications, criteria, events, batches, screening
     return [id, round.name, roundWorkView(opening, round, state, base)];
   });
   const tabs = tabWorkspace(opening.id, [
-    ["overview", "Overview", [approvalsCard(inbox, opening) || next, stats, overview]],
+    ["overview", "Overview", [approvalsCard(inbox, opening) || next, ...(allowance ? [allowance] : []), stats, overview]],
     ["brief", "Role brief", [criteriaView(opening, criteria, base)]],
     ["plan", "Hiring plan", planView(opening, plan, base)],
     ["intake", "Resume upload", [columnLayout([batchSection(opening, batches, base, recruiter)], [section("After uploading",
@@ -1131,6 +1135,10 @@ async function render() {
   message(null);
   if (!staff) {
     login();
+    return;
+  }
+  if (staff.is_owner) {
+    location.replace("/admin");
     return;
   }
   signedIn();

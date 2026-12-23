@@ -122,7 +122,9 @@ def _copy(source, connection, store, uploaded, source_path, batch_size) -> dict:
     if set(source_tables) != target_tables:
         raise RuntimeError("The schemas differ. Only in SQLite: " + ", ".join(sorted(set(source_tables) - target_tables))
                            + "; only in PostgreSQL: " + ", ".join(sorted(target_tables - set(source_tables))))
-    connection.execute("DELETE FROM release_controls")               # the baseline seeds one row; the copy brings its own
+    # The migrations seed one row in each of these; the copy brings its own.
+    for seeded in ("release_controls", "customers"):
+        connection.execute(f"DELETE FROM {seeded}")
     for table in source_tables:
         if connection.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone():
             raise WorkflowError(409, f"The target is not empty ({table} has rows). Use a new, empty database or schema.")

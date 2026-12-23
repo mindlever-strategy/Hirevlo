@@ -19,7 +19,7 @@ from .scanning import NoScanner, file_problem
 from .assessment import InvalidAssessmentLink
 from .candidate_access import browser_allowed, require_browser, verification_prompt
 from .identity import template_approved
-from . import blobs
+from . import blobs, usage
 from .database import WorkflowError, audit, encode, identifier, one, timestamp
 from .plans import active_rounds, is_current, progress, public_round, reached
 from .security import token_digest
@@ -269,6 +269,8 @@ def issue_round_link(connection, opening, application, round_, replace):
         raise WorkflowError(409, "This candidate has already submitted this round.")
     if session and not replace:
         raise WorkflowError(409, "A candidate link already exists. Choose to replace it if needed.")
+    if round_["kind"] != "knockout":
+        usage.check_can_invite(connection, opening, application)
     settings = json.loads(content["content"])
     mode = opening["candidate_access_mode"]
     if mode != "link" and (not application["email"] or not template_approved(connection, opening["id"])):
@@ -585,6 +587,8 @@ class RoundWork:
             submitted_at = timestamp()
             connection.execute("UPDATE round_sessions SET submitted_at = ?, auto_score = ?, auto_result = ? WHERE id = ?",
                                (submitted_at, auto_score, auto_result, session["id"]))
+            if round_["kind"] != "knockout":
+                usage.record(connection, opening["id"], application["id"])
             audit(connection, opening["id"], "candidate:round", "round.submitted", "Candidate submitted the round", None,
                   {"round_id": round_["id"], "session_id": session["id"], "auto_result": auto_result}, application_id=session["application_id"])
             if opening["candidate_access_mode"] == "email_code":

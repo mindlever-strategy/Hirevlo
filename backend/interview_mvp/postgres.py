@@ -324,7 +324,8 @@ class PostgresDatabase(Database):
             "GRANT USAGE ON SCHEMA {schema} TO {role}",
             "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}",
             "GRANT USAGE ON ALL SEQUENCES IN SCHEMA {schema} TO {role}",
-            "REVOKE UPDATE, DELETE, TRUNCATE ON {schema}.audit_events, {schema}.release_control_events FROM {role}",
+            "REVOKE UPDATE, DELETE, TRUNCATE ON {schema}.audit_events, {schema}.release_control_events, "
+            "{schema}.customer_events FROM {role}",
             "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON {schema}.schema_migrations FROM {role}",
             "GRANT EXECUTE ON FUNCTION {schema}.ims_redact_audit_event(BIGINT) TO {role}",
         ]

@@ -66,11 +66,12 @@ def server():
     httpd.shutdown()
 
 
-def render(browser, url, width, target, scratch):
+def render(browser, url, width, target, scratch, theme="light"):
     command = [
         browser, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
         "--no-first-run", "--no-default-browser-check", f"--user-data-dir={scratch}",
-        f"--window-size={width},{MAX_HEIGHT}", "--virtual-time-budget=4000", f"--screenshot={target}", url,
+        f"--window-size={width},{MAX_HEIGHT}", "--virtual-time-budget=4000",
+        f"--blink-settings=preferredColorScheme={0 if theme == 'dark' else 1}", f"--screenshot={target}", url,
     ]
     subprocess.run(command, check=True, capture_output=True, timeout=90)
     return Image.open(target).convert("RGB")
@@ -106,8 +107,10 @@ def compare(name, actual, baseline_path):
             f"see tests/visual/actual/{name}-diff.png. If the change is intended: UPDATE_VISUAL=1 pytest tests/test_components_visual.py")
 
 
+@pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("name,width", WIDTHS.items())
-def test_components_page_matches_baseline(server, tmp_path, name, width):
+def test_components_page_matches_baseline(server, tmp_path, name, width, theme):
+    name += "-dark" if theme == "dark" else ""
     browser = find_browser()
     if not browser:
         pytest.skip("no Chrome or Edge found for the screenshot test; set VISUAL_BROWSER to an executable")
@@ -117,7 +120,7 @@ def test_components_page_matches_baseline(server, tmp_path, name, width):
     baseline_path = BASELINE / f"components-{name}.png"
     updating = bool(os.environ.get("UPDATE_VISUAL"))
     if updating or not baseline_path.exists():
-        image = trim_empty_bottom(render(browser, url, width, tmp_path / "shot.png", tmp_path / "profile"))
+        image = trim_empty_bottom(render(browser, url, width, tmp_path / "shot.png", tmp_path / "profile", theme))
         image.save(baseline_path, optimize=True)
         if not updating:
             pytest.skip(f"no baseline yet: wrote {baseline_path.name}; run again to compare")
@@ -127,7 +130,7 @@ def test_components_page_matches_baseline(server, tmp_path, name, width):
     # A headless render can very rarely catch the page mid-load. A real regression differs every time, so one retry is enough.
     problem = None
     for attempt in range(2):
-        image = trim_empty_bottom(render(browser, url, width, tmp_path / f"shot{attempt}.png", tmp_path / f"profile{attempt}"))
+        image = trim_empty_bottom(render(browser, url, width, tmp_path / f"shot{attempt}.png", tmp_path / f"profile{attempt}", theme))
         problem = compare(f"components-{name}", image, baseline_path)
         if problem is None:
             return

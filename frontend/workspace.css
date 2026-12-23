@@ -1,16 +1,14 @@
 /* Staff workspace layout. Loaded only by index.html, after style.css.
  * Every screen fits the window: the page never scrolls, and content that is too tall continues on the next page (workspace.js). */
 
-/* Logo: dark lettering, so it sits on a white plate wherever the background is dark. */
-.brand-logo { display: block; width: 100%; height: auto; }
-.sidebar .brand { display: block; padding: var(--space-10) var(--space-12); background: var(--white); border-radius: var(--radius-12); }
-.login-brand { width: 260px; padding: var(--space-12) var(--space-16); background: var(--white); border-radius: var(--radius-12); }
+.sidebar .brand { display: block; width: 150px; margin-left: var(--space-10); }
+.login-brand { width: 200px; }
 
 /* Lists with a reader beside them: conversations, activity */
 .list-and-reader { display: grid; grid-template-columns: minmax(210px, .8fr) minmax(0, 1.7fr); gap: var(--space-16); min-height: 0; }
 .list-column, .reader-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); min-height: 37px; }
-.reader { border: 1px solid var(--n-150); border-radius: var(--radius-12); background: var(--white); min-width: 0; }
+.reader { border: 1px solid var(--n-150); border-radius: var(--radius-12); background: var(--surface); min-width: 0; }
 .reader-steps { display: flex; align-items: center; gap: var(--space-8); margin-bottom: var(--space-8); }
 .reader-steps .list-count { margin-right: auto; }
 .reader-steps button { min-height: 30px; padding: var(--space-4) var(--space-10); font-size: var(--fs-sm); }
@@ -48,7 +46,7 @@ button.mail-row[aria-pressed="true"], button.activity-row[aria-pressed="true"] {
 .fit-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); }
 .fit-tabs { display: flex; flex-wrap: wrap; gap: var(--space-6); min-width: 0; }
 .fit-tabs button { flex: none; display: block; max-width: 100%; min-height: 32px; padding: var(--space-4) var(--space-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-color: var(--n-150); color: var(--n-600); font-size: var(--fs-sm); }
-.fit-tabs button[aria-pressed="true"] { background: var(--b-600); border-color: var(--b-600); color: var(--white); }
+.fit-tabs button[aria-pressed="true"] { background: var(--fill); border-color: var(--fill); color: var(--white); }
 .fit-pager { display: flex; align-items: center; flex: none; gap: var(--space-6); margin-left: auto; }
 .fit-pager button { width: 32px; min-height: 32px; padding: 0; font-size: var(--fs-xl); }
 .fit-position { min-width: 44px; text-align: center; color: var(--n-600); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
@@ -173,5 +171,22 @@ button.mail-row[aria-pressed="true"], button.activity-row[aria-pressed="true"] {
 }
 @media (max-width: 680px) {
   .sidebar .brand { width: 190px; }
-  .login-brand { width: 220px; }
+  .login-brand { width: 160px; }
 }
+
+/* An opening's offer: what is used, and the upgrade request */
+.usage-panel { margin: var(--space-12) 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8) var(--space-16); }
+.usage-panel p { margin: 0; }
+.usage-panel > div { flex: 1 1 260px; }
+.upgrade-dialog { width: min(94vw, 480px); max-height: 92vh; padding: var(--space-24); overflow-y: auto; border: 1px solid var(--n-200); border-radius: var(--radius-16); background: var(--surface); color: var(--n-900); box-shadow: var(--shadow-modal); }
+.upgrade-dialog::backdrop { background: var(--overlay); }
+.upgrade-dialog fieldset { display: grid; gap: var(--space-8); margin: 0; padding: 0; border: 0; }
+.upgrade-dialog legend { margin-bottom: var(--space-8); font-weight: var(--fw-semibold); }
+.upgrade-choice { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-12); border: 1px solid var(--n-200); border-radius: var(--radius-10); cursor: pointer; }
+.upgrade-choice:has(:checked) { border-color: var(--brand); background: var(--b-50); }
+.upgrade-choice input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
+.upgrade-choice span { display: grid; gap: var(--space-2); }
+.upgrade-dialog .actions { justify-content: flex-end; }
+.team-list { display: grid; gap: var(--space-10); margin: var(--space-12) 0; padding: 0; list-style: none; }
+.team-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.team-list li > div { display: grid; flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }

@@ -9,6 +9,7 @@ import secrets
 import time
 from datetime import datetime, timedelta, timezone
 
+from . import usage
 from .assessment import InvalidAssessmentLink
 from .candidate_access import browser_allowed, require_browser, verification_prompt
 from .identity import template_approved
@@ -53,7 +54,7 @@ def calendar_file(slot, summary, description):
     start = _start(slot)
     end = start + timedelta(minutes=slot["minutes"])
     stamp = "%Y%m%dT%H%M%SZ"
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//BlaiseLogic//Hiring workspace//EN", "METHOD:PUBLISH", "BEGIN:VEVENT",
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//HireVlo//Hiring workspace//EN", "METHOD:PUBLISH", "BEGIN:VEVENT",
              f"UID:{slot['id']}@blaiselogic-hiring", f"DTSTAMP:{_now().strftime(stamp)}", f"DTSTART:{start.strftime(stamp)}",
              f"DTEND:{end.strftime(stamp)}", f"SUMMARY:{_escape(summary)}", f"LOCATION:{_escape(slot['location'])}",
              f"DESCRIPTION:{_escape(description)}", "END:VEVENT", "END:VCALENDAR"]
@@ -196,6 +197,7 @@ class Scheduling:
                                      (application["id"], round_id)).fetchone()
         if booking and not replace:
             raise WorkflowError(409, "A booking link already exists. Choose to replace it if needed.")
+        usage.check_can_invite(connection, opening, application)
         token, expires = secrets.token_urlsafe(32), time.time() + BOOKING_DAYS * 86400
         mode = opening["candidate_access_mode"]
         if mode != "link" and (not application["email"] or not template_approved(connection, opening["id"])):
@@ -245,6 +247,7 @@ class Scheduling:
         connection.execute("UPDATE interview_bookings SET slot_id = ?, booked_at = ?, booked_by = ?, hold_until=?,revision=revision+1 WHERE id = ?",
                            (slot_id, timestamp(), actor, hold, booking["id"]))
         application = application_for(connection, opening["id"], booking["application_id"])
+        usage.record(connection, opening["id"], application["id"])
         updated = one(connection, "SELECT * FROM interview_bookings WHERE id=?", (booking["id"],))
         booking_notice(connection, opening, application, updated, "pending" if panel else "confirmed",
                        f"Interview {'requested' if panel else 'confirmed'} for {slot['starts_at']} at {slot['location']}.")

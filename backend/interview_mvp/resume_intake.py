@@ -4,13 +4,15 @@ import json
 from pathlib import Path
 
 from .scanning import NoScanner, file_problem
-from . import blobs
+from . import blobs, usage
 from .database import Database, WorkflowError, audit, encode, identifier, one, timestamp
+from .offers import TRIAL_RESUMES
 from .resume_documents import extract_sources, filename_only, validate_upload
 from .resume_duplicates import record_duplicate
 from .resume_profile import (EMAIL, FIELDS, ResumeProfile, ResumeValues, name_key, phone_key, profile_flags, relevant_months,
                              structured_profile)
-from .workflow import (application_for, apply_stage, attach_document, check_opening_state, check_version, opening_for)
+from .workflow import (application_for, apply_stage, attach_document, check_opening_state, check_version, lock_company,
+                       opening_for)
 
 
 @dataclass(frozen=True)
@@ -107,6 +109,9 @@ def persist_extraction(connection, application, document_id, profile):
           application_id=application["id"])
 
 
+OVER_TRIAL = f"Not imported: your free trial covers {TRIAL_RESUMES} resumes. Upgrade the opening, then upload this file again."
+
+
 class ResumeIntake:
     def __init__(self, database: Database, scanner=None):
         self.database = database
@@ -128,6 +133,7 @@ class ResumeIntake:
             prepared.append((filename, item.data, error, digest))
         manifest = encode([(filename, digest, error) for filename, _, error, digest in prepared])
         with self.database.connect(write=True) as connection:
+            lock_company(connection, opening_id, actor)
             opening = opening_for(connection, opening_id, actor, "recruiter")
             if upload_key:
                 previous = connection.execute(
@@ -139,11 +145,16 @@ class ResumeIntake:
                         raise WorkflowError(409, "This upload key belongs to a different batch.")
                     return self._batch(connection, opening_id, previous["id"])
             check_opening_state(opening, {"draft", "active"})
+            left = usage.resumes_left(connection, opening)
             batch_id = identifier()
             connection.execute("INSERT INTO resume_batches VALUES (?, ?, ?, ?, ?, ?)",
                                (batch_id, opening_id, actor, timestamp(), upload_key, manifest))
             for position, (filename, data, error, digest) in enumerate(prepared, 1):
                 application_id = document_id = task_id = None
+                if not error and left is not None:
+                    left -= 1
+                    if left < 0:                 # the rest of a batch that goes over: listed, but not stored or read
+                        error = OVER_TRIAL
                 if not error:
                     application_id = identifier()
                     connection.execute("INSERT INTO applications (id, opening_id, name) VALUES (?, ?, ?)",
@@ -156,7 +167,8 @@ class ResumeIntake:
                     (identifier(), batch_id, position, filename, application_id, document_id, task_id, error),
                 )
             audit(connection, opening_id, actor, "resume.batch_uploaded", justification, None,
-                  {"batch_id": batch_id, "files": len(prepared), "validation_failures": sum(bool(row[2]) for row in prepared)})
+                  {"batch_id": batch_id, "files": len(prepared), "validation_failures": sum(bool(row[2]) for row in prepared)}
+                  | ({"over_trial": -left} if left is not None and left < 0 else {}))
             return self._batch(connection, opening_id, batch_id)
 
     @staticmethod

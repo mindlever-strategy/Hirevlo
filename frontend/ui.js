@@ -58,3 +58,21 @@ function statusPill(status) {
   const [label, tone] = ROUND_STATUS[status] || [String(status).replaceAll("_", " "), "neutral"];
   return pill(label, tone);
 }
+
+// The logo in both themes; theme.css shows the right one. `onDark` is for places that are dark in both.
+function brandLogo(alt, onDark = false) {
+  const picture = (theme, className) => node("img", null, { class: "brand-logo " + className, src: "/assets/hirevlo-" + theme + ".png", width: 720, height: 180, alt });
+  return onDark ? [picture("dark", "")] : [picture("light", "light-only"), picture("dark", "dark-only")];
+}
+
+// The light and dark switch, for screens drawn by script. theme.js handles the click.
+function themeToggle() {
+  const face = (icon, text, className) => {
+    const result = node("span", null, { class: className });
+    result.append(node("span", icon, { "aria-hidden": "true" }), " ", node("span", text, { class: "theme-name" }));
+    return result;
+  };
+  const result = node("button", null, { type: "button", class: "theme-toggle" });
+  result.append(face("☾", "Dark mode", "light-only"), face("☀", "Light mode", "dark-only"));
+  return result;
+}

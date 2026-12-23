@@ -169,7 +169,9 @@ function batchSection(opening, batches, base, recruiter) {
   const editable = recruiter && ["draft", "active"].includes(opening.state);
   const panel = section("Resume intake");
   if (editable) {
-    panel.append(node("p", "Upload an entire candidate pool and let the system process each resume.", { class: "muted" }), resumeBulkUploader(opening, base));
+    const trial = trialResumes(opening);
+    if (trial) panel.append(trialResumeNotice(opening, base));
+    if (trial?.left !== 0) panel.append(node("p", "Upload an entire candidate pool and let the system process each resume.", { class: "muted" }), resumeBulkUploader(opening, base));
   }
   const summary = node("div", null, { class: "stats-row intake-stats" });
   const counts = batches.reduce((totals, batch) => {

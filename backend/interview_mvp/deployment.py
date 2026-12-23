@@ -10,6 +10,7 @@ and runs `serve` on loopback behind an HTTPS reverse proxy (see staging/pilot/).
 """
 
 from dataclasses import dataclass
+from datetime import date
 import ipaddress
 import os
 from urllib.parse import urlsplit
@@ -54,6 +55,11 @@ def is_hosted_origin(origin: str | None) -> bool:
     return bool(origin) and origin.startswith("https://") and not _is_loopback(urlsplit(origin).hostname)
 
 
+def is_hosted(origin: str | None) -> bool:
+    """Reachable by other people: a public address that is not this computer."""
+    return bool(origin) and not _is_loopback(urlsplit(origin).hostname)
+
+
 def staff_mfa_required(origin: str | None, environ=None) -> bool:
     """INTERVIEW_STAFF_MFA=required|optional; unset means required exactly when the app is hosted."""
     environ = os.environ if environ is None else environ
@@ -61,6 +67,31 @@ def staff_mfa_required(origin: str | None, environ=None) -> bool:
     if setting not in {"", "required", "optional"}:
         raise DeploymentError("INTERVIEW_STAFF_MFA must be 'required' or 'optional'")
     return setting == "required" or (setting == "" and is_hosted_origin(origin))
+
+
+@dataclass(frozen=True)
+class Legal:
+    """What the terms and privacy pages need before anyone may rely on them."""
+    address: str
+    date: str
+    approved: bool = True
+
+
+def legal_from_env(hosted: bool, environ=None) -> Legal | None:
+    """INTERVIEW_COMPANY_ADDRESS and INTERVIEW_LEGAL_DATE (YYYY-MM-DD, the day the owner approved the text) publish the
+    terms and privacy pages. Without them a hosted site has neither page and no trial sign-up (None); a local one
+    shows both, marked as drafts."""
+    environ = os.environ if environ is None else environ
+    address, day = (environ.get(name, "").strip() for name in ("INTERVIEW_COMPANY_ADDRESS", "INTERVIEW_LEGAL_DATE"))
+    if bool(address) != bool(day):
+        raise DeploymentError("Set INTERVIEW_COMPANY_ADDRESS and INTERVIEW_LEGAL_DATE together, or neither")
+    if not day:
+        return None if hosted else Legal("[registered address]", "[date of approval]", approved=False)
+    try:
+        when = date.fromisoformat(day)
+    except ValueError as error:
+        raise DeploymentError("INTERVIEW_LEGAL_DATE must be a date like 2027-01-31") from error
+    return Legal(address, f"{when.day} {when:%B %Y}")
 
 
 def _normalise_origin(value: str) -> str:

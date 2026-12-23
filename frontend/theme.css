@@ -1,0 +1,13 @@
+/* Light and dark: the logo for each theme, and the switch. Loaded by every page after tokens.css; theme.js does the work. */
+.brand-logo { display: block; width: 100%; max-width: 100%; height: auto; }
+:root:not([data-theme="dark"]) .dark-only, :root[data-theme="dark"] .light-only { display: none; }
+button.theme-toggle { display: inline-flex; flex: none; align-items: center; min-height: 37px; margin: 0; padding: var(--space-6) var(--space-12); border: 1px solid var(--n-200); border-radius: var(--radius-8); background: var(--surface); color: var(--n-700); font-size: var(--fs-md); font-weight: var(--fw-semibold); line-height: 1.4; white-space: nowrap; cursor: pointer; }
+button.theme-toggle:hover { border-color: var(--b-400); background: var(--b-50); }
+.topbar .theme-toggle, .portal-header .theme-toggle { margin-left: auto; }
+.signed-out .theme-toggle { position: absolute; top: var(--space-16); right: var(--space-16); z-index: 1; width: auto; }
+/* Everything changes in one step; without this, buttons and rows would fade at different speeds. */
+.theme-switching, .theme-switching *, .theme-switching *::before, .theme-switching *::after { transition: none !important; }
+@media (max-width: 760px) {
+  button.theme-toggle { min-width: 44px; min-height: 44px; justify-content: center; padding: var(--space-6); }
+  .theme-toggle .theme-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

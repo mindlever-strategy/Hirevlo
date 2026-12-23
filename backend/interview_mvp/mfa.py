@@ -39,6 +39,6 @@ def matching_step(secret: str, code: str, *, now: float | None = None, after: in
     return None
 
 
-def provisioning_uri(secret: str, username: str, issuer: str = "Hiring workspace") -> str:
+def provisioning_uri(secret: str, username: str, issuer: str = "HireVlo") -> str:
     return (f"otpauth://totp/{quote(issuer)}:{quote(username)}?secret={secret}&issuer={quote(issuer)}"
             f"&algorithm=SHA1&digits={DIGITS}&period={STEP_SECONDS}")

@@ -31,7 +31,15 @@ def test_page_scripts_do_not_redefine_shared_helpers(script):
 @pytest.mark.parametrize("page", PAGES, ids=lambda path: path.name)
 def test_every_page_loads_ui_js_before_its_other_scripts(page):
     scripts = re.findall(r'<script src="/assets/([\w.-]+\.js)"', page.read_text(encoding="utf-8"))
-    assert scripts and scripts[0] == "ui.js", f"{page.name} must load ui.js first; found {scripts}"
+    assert scripts[:2] == ["theme.js", "ui.js"], f"{page.name} must load theme.js, then ui.js; found {scripts}"
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda path: path.name)
+def test_every_page_has_both_themes(page):
+    """theme.js runs before the stylesheets and without defer, otherwise a dark page flashes white while it loads."""
+    html = page.read_text(encoding="utf-8")
+    assert '<script src="/assets/theme.js"></script>\n  <link rel="stylesheet" href="/assets/tokens.css">' in html
+    assert '/assets/theme.css"' in html and html.count('class="theme-toggle"') == 1
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
@@ -61,7 +69,7 @@ def test_components_page_documents_every_shared_component():
 def test_components_page_only_uses_classes_that_exist():
     """A class in the reference page that no stylesheet defines is documentation for something that is not there."""
     import re
-    css = "".join((FRONTEND / name).read_text(encoding="utf-8") for name in ("style.css", "candidate.css", "components.css"))
+    css = "".join((FRONTEND / name).read_text(encoding="utf-8") for name in ("style.css", "theme.css", "candidate.css", "components.css"))
     page = (FRONTEND / "components.html").read_text(encoding="utf-8")
     used = {c for group in re.findall(r'class="([^"]+)"', page) for c in group.split()}
     # classes used only as JS hooks or inside generated content
@@ -80,6 +88,6 @@ def test_staff_screens_fit_the_window():
 
 
 @pytest.mark.parametrize("name", ["index", "candidate", "round", "book", "status"])
-def test_every_page_shows_the_company_logo(name):
-    assert 'src="/assets/logo.png"' in (FRONTEND / f"{name}.html").read_text(encoding="utf-8")
-    assert (FRONTEND / "logo.png").is_file() and (FRONTEND / "logo-mark.png").is_file()
+def test_every_page_shows_the_logo(name):
+    assert 'src="/assets/hirevlo-dark.png"' in (FRONTEND / f"{name}.html").read_text(encoding="utf-8")
+    assert all((FRONTEND / f"hirevlo-{kind}.png").is_file() for kind in ("light", "dark", "mark"))
