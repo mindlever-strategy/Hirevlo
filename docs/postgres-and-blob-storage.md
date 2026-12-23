@@ -1,6 +1,8 @@
 # PostgreSQL and blob storage
 
-SQLite stays the default. Everything here is opt-in and changes nothing until `INTERVIEW_DATABASE_URL` is set.
+SQLite stays the default for local use; everything here takes effect once `INTERVIEW_DATABASE_URL` is set. The AWS host always uses
+PostgreSQL and S3: `python -m interview_mvp.prepare_database` migrates it and gives the services a limited login
+(`staging/Pilot Host Guide.md`).
 
 ## Settings
 
