@@ -71,6 +71,14 @@ def screening_evidence_lines(result):
             for criterion in content["criteria"]]
 
 
+def review_wording(content):
+    """Why a manual review is one, for the summary line."""
+    if content.get("review") == "one_question":
+        return f" · One question away: {content['open_points'][0]}"
+    return {"check_first": " · Check first", "several_unknowns": f" · {len(content.get('open_points', []))} things to ask about",
+            "unlikely": " · Unlikely match"}.get(content.get("review"), "")
+
+
 def plan_screening(database, opening_id, shadow):
     ready, drafts = [], []
     with database.connect() as connection:
@@ -93,12 +101,13 @@ def plan_screening(database, opening_id, shadow):
             recommendation = result["recommendation"]
             choice = None if recommendation == "manual_review" else recommendation
             score = "no score" if result["score"] is None else f"{result['score']:g}/100"
+            content = json.loads(result["result"])
             wording = {"shortlist": "Shortlist", "reject": "Turn down", "manual_review": "Decide on"}[recommendation]
             drafts.append({
                 "action": "screening.decide", "application_id": application["id"], "dedupe_key": f"screening:{result['id']}",
-                "summary": f"{wording} {application['name']} · {score}, {result['coverage']:g}% of the criteria evidenced",
+                "summary": f"{wording} {application['name']} · {score}, {result['coverage']:g}% of the criteria evidenced{review_wording(content)}",
                 "payload": {"result_id": result["id"], "version": application["version"], "recommendation": recommendation,
-                            "disposition": choice, "reasons": json.loads(result["result"])["reasons"]},
+                            "disposition": choice, "reasons": content["reasons"]},
                 "evidence": screening_evidence_lines(result), "flags": screening_flags(result)})
     started = 0
     for application_id, version in ([] if shadow else ready):       # shadow mode must not start anything
@@ -226,7 +235,7 @@ def queue_agent_tasks(database, wanted):
 
 
 def plan_resume_check(database, opening_id, shadow):
-    if not agent_model_id():
+    if not agent_model_id("resume_check"):
         return 0
     wanted = []
     with database.connect() as connection:
@@ -242,7 +251,7 @@ def plan_resume_check(database, opening_id, shadow):
 
 
 def plan_replies(database, opening_id):
-    if not agent_model_id():
+    if not agent_model_id("communication"):
         return 0
     with database.connect() as connection:
         if _opening(connection, opening_id) is None:
@@ -263,7 +272,7 @@ def plan_replies(database, opening_id):
 def plan_job_setup(database, opening_id, shadow):
     """Finish the newest generated draft, once. A draft written or edited by a person is theirs."""
     from .openings import queue_opening_run
-    if not agent_model_id():
+    if not agent_model_id("job_setup"):
         return 0
     with database.connect(write=True) as connection:
         opening = connection.execute("SELECT * FROM openings WHERE id = ? AND state IN ('draft', 'active')", (opening_id,)).fetchone()
@@ -280,7 +289,7 @@ def plan_job_setup(database, opening_id, shadow):
 def plan_assessment_design(database, opening_id, shadow):
     from .assessment_design import needs_content
     from .openings import queue_opening_run
-    if not agent_model_id():
+    if not agent_model_id("assessment_design"):
         return 0
     with database.connect(write=True) as connection:
         opening = _opening(connection, opening_id)

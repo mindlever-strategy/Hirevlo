@@ -104,7 +104,8 @@ class ResendEmail:
         self.transport = transport
 
     def _request(self, path, *, payload=None, operation_id=None):
-        headers = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json"}
+        headers = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json",
+                   "User-Agent": "hirevlo/1"}         # Resend refuses requests that do not name their program
         if operation_id:
             headers["Idempotency-Key"] = operation_id
         if payload is not None:

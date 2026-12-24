@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .injection import INJECTION_REASON, suspected_injection
+from .personal_details import without_personal_details
 from .profile_schema import JobProfile, ScreeningPolicy
 from .resume_profile import EMAIL, PHONE, ResumeProfile, relevant_months
 
@@ -13,12 +14,10 @@ from .resume_profile import EMAIL, PHONE, ResumeProfile, relevant_months
 OUTCOME = Literal["met", "partially_met", "demonstrated_gap", "insufficient_evidence"]
 DISPOSITION = Literal["shortlist", "manual_review", "reject"]
 CriteriaKind = Literal["mandatory", "preferred", "competency"]
-ContactPattern = re.compile(
-    r"\b(?:date of birth|birth\s*date|age|sex|gender|pronouns?|marital status|nationality|"
-    r"ethnicity|race|religion|disability|citizenship|home address|postal address|passport|ssn)\b",
-    re.I,
-)
-AGE = re.compile(r"\b\d{1,3}\s*[- ]?\s*years?\s+old\b", re.I)
+# What a manual review needs, best first. Recruiters see it; it never changes the recommendation.
+REVIEW = Literal["check_first", "one_question", "several_unknowns", "unlikely"]
+SCORING_RULES = 2       # 1 (no value stored): unanswered criteria were left out of the score, so silence could beat a partial match
+EVIDENCE_FIELDS = ("experience", "skills", "projects", "certifications", "education")
 WORDS = re.compile(r"[a-z0-9]+(?:[+#]+)?", re.I)
 GENERIC = set((
     "a an and or the of in to for with on using demonstrated demonstrate strong knowledge experience "
@@ -72,12 +71,18 @@ class ScreeningResult(ScreeningPart):
     policy: ScreeningPolicy
     approved_policy: bool
     source: str
+    review: REVIEW | None = None        # set for a manual review only
+    open_points: list[str] = Field(default_factory=list)
+    rules: int = SCORING_RULES
 
 
 @dataclass(frozen=True)
 class Evaluation:
     findings: FindingSet
     source: str
+
+
+POINTS = {"met": 2, "partially_met": 1, "demonstrated_gap": 0}
 
 
 def screening_criteria(profile: JobProfile):
@@ -99,16 +104,23 @@ def sanitized(text, profile):
             text = re.sub(r"(?<!\w)" + re.escape(identity) + r"(?!\w)", "", text, flags=re.I)
     text = EMAIL.sub("", text)
     text = PHONE.sub("", text)
-    text = AGE.sub("", text)
-    # Drop lines explicitly about personal characteristics. Job evidence remains visible in the original resume.
-    return "" if ContactPattern.search(text) else " ".join(text.split())
+    return without_personal_details(text)[0]
+
+
+def hidden_details(profile: ResumeProfile):
+    """Which personal details were kept from the evaluator, and where. The details themselves are not repeated."""
+    found = {}
+    for field in EVIDENCE_FIELDS:
+        for reference in profile.evidence.get(field, []):
+            for kind in without_personal_details(reference.excerpt)[1]:
+                found[(kind, reference.location)] = None
+    return [{"kind": kind, "location": location} for kind, location in found]
 
 
 def screening_evidence(profile: ResumeProfile, document_id: str, revision: int):
     sources = []
     seen = set()
-    fields = ("experience", "skills", "projects", "certifications", "education")
-    for field in fields:
+    for field in EVIDENCE_FIELDS:
         references = profile.evidence.get(field, [])
         for reference in references:
             excerpt = sanitized(reference.excerpt, profile)
@@ -208,6 +220,43 @@ def local_evaluate(criteria, evidence):
     return Evaluation(FindingSet(findings=findings), "local")
 
 
+def measure(criteria, outcomes):
+    """(score, coverage) out of 100, or None for the score when nothing weighted has evidence.
+
+    An unanswered criterion adds nothing to the score and lowers coverage. Leaving it out of the score instead would let a
+    resume that says nothing beat one that shows part of the same skill."""
+    total = sum(criterion.weight for criterion in criteria)
+    assessable = sum(criterion.weight for criterion in criteria if outcomes[criterion.id] in POINTS)
+    points = sum(criterion.weight * POINTS.get(outcomes[criterion.id], 0) for criterion in criteria)
+    return Decimal(points * 50) / total if assessable else None, Decimal(assessable * 100) / total if total else Decimal(0)
+
+
+def review_needs(criteria, findings, policy):
+    """What a manual review needs: (one of REVIEW, the points to ask about)."""
+    outcomes = {finding.criterion_id: finding.outcome for finding in findings}
+    conflicts = {finding.criterion_id for finding in findings if finding.outcome == "insufficient_evidence" and finding.evidence_ids}
+
+    def would_shortlist(answered=frozenset()):
+        """Whether the policy is met once the criteria with these labels are confirmed."""
+        seen = {item.id: "met" if item.label.casefold() in answered else outcomes[item.id] for item in criteria}
+        score, coverage = measure(criteria, seen)
+        return (score is not None and score >= policy.shortlist_min_score and coverage >= policy.minimum_coverage
+                and all(seen[item.id] == "met" for item in criteria if item.kind == "mandatory")
+                and not any(item.id in conflicts and seen[item.id] != "met" for item in criteria))
+
+    # One skill is often both mandatory and weighted: one question answers both, so points are counted by label.
+    unknown = {}
+    for item in criteria:
+        if outcomes[item.id] in {"partially_met", "insufficient_evidence"} and (item.kind != "preferred" or item.id in conflicts):
+            unknown.setdefault(item.label.casefold(), item.label)
+    if would_shortlist():
+        return "check_first", []            # nothing is missing: another reason stopped the recommendation
+    if not would_shortlist(frozenset(unknown)):
+        return "unlikely", []
+    enough = [label for key, label in unknown.items() if would_shortlist(frozenset({key}))]
+    return ("one_question", enough[:1]) if enough else ("several_unknowns", list(unknown.values()))
+
+
 def scored_result(criteria, evidence, evaluation, policy, *, approved_policy):
     indexed = {item.id: item for item in criteria}
     sources = {item.id: item for item in evidence}
@@ -227,23 +276,15 @@ def scored_result(criteria, evidence, evaluation, policy, *, approved_policy):
     if set(provided) != set(indexed):
         raise ScreeningFailure("Screening did not return all criteria. Retry or review the resume.")
     findings = [provided[criterion.id] for criterion in criteria]
-    assessable = 0
-    weighted = 0
     missing_mandatory = []
     gaps = []
-    points = {"met": 2, "partially_met": 1, "demonstrated_gap": 0}
     for criterion, finding in zip(criteria, findings):
-        if finding.outcome in points:
-            assessable += criterion.weight
-            weighted += criterion.weight * points[finding.outcome]
         if criterion.kind == "mandatory":
             if finding.outcome == "demonstrated_gap":
                 gaps.append(criterion.label)
             elif finding.outcome != "met":
                 missing_mandatory.append(criterion.label)
-    total_weight = sum(criterion.weight for criterion in criteria)
-    raw_score = Decimal(weighted * 50) / assessable if assessable else None
-    raw_coverage = Decimal(assessable * 100) / total_weight if total_weight else Decimal(0)
+    raw_score, raw_coverage = measure(criteria, {finding.criterion_id: finding.outcome for finding in findings})
     score = float(raw_score.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)) if raw_score is not None else None
     coverage = float(raw_coverage.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
     reasons = []
@@ -256,7 +297,8 @@ def scored_result(criteria, evidence, evaluation, policy, *, approved_policy):
         reasons.append("Review mandatory qualifications with incomplete or conflicting evidence: " + ", ".join(missing_mandatory))
     if any(finding.outcome == "insufficient_evidence" and finding.evidence_ids for finding in findings):
         reasons.append("Resolve ambiguous or conflicting cited evidence before disposition.")
-    if any(suspected_injection(item.excerpt) for item in evidence):
+    injected = any(suspected_injection(item.excerpt) for item in evidence)
+    if injected:
         # Any excerpt sent to the model counts, cited or not: an injected line can sway findings without being cited.
         reasons.append(INJECTION_REASON)
     if not reasons:
@@ -269,7 +311,10 @@ def scored_result(criteria, evidence, evaluation, policy, *, approved_policy):
             reasons.append("Mandatory criteria, evidence coverage, and score meet the approved screening policy.")
         else:
             reasons.append("The score is below the approved shortlist threshold.")
+    review, open_points = None, []
+    if recommendation == "manual_review":
+        review, open_points = ("check_first", []) if injected else review_needs(criteria, findings, policy)
     cited = {item for finding in findings for item in finding.evidence_ids}
     return ScreeningResult(recommendation=recommendation, score=score, coverage=coverage, reasons=reasons,
                            criteria=criteria, evidence=[item for item in evidence if item.id in cited], findings=findings,
-                           policy=policy, approved_policy=approved_policy, source=evaluation.source)
+                           policy=policy, approved_policy=approved_policy, source=evaluation.source, review=review, open_points=open_points)

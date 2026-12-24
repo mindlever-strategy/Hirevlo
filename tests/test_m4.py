@@ -80,7 +80,7 @@ def decide(client, url, candidate, result, action, disposition=None, reason="Rev
     ("Taylor Chen", "Python, Kubernetes, Terraform", "Age: 52", "shortlist", "met", 100.0, 100.0),
     ("Avery Stone", "Python, Terraform", "", "manual_review", "insufficient_evidence", 100.0, 100.0),
     ("Jordan Smith", "Python, Terraform, No Kubernetes experience", "", "reject", "demonstrated_gap", 100.0, 100.0),
-    ("Drew Hart", "Kubernetes, Terraform", "", "manual_review", "met", 100.0, 20.0),
+    ("Drew Hart", "Kubernetes, Terraform", "", "manual_review", "met", 20.0, 20.0),
 ])
 def test_ac_4_1_and_4_4_labeled_evidence_and_expected_disposition(
     environment, name, skills, extra, expected, mandatory, score, coverage,
@@ -146,7 +146,7 @@ def test_ac_4_2_scores_and_coverage_are_deterministic():
     reversed_findings = FindingSet(findings=list(reversed(supplied.findings)))
     second = scored_result(criteria, sources, Evaluation(reversed_findings, "fixture"), ScreeningPolicy(), approved_policy=True)
     assert first.model_dump() == second.model_dump()
-    assert (first.score, first.coverage) == (85.3, 85.0)
+    assert (first.score, first.coverage) == (72.5, 85.0)          # the unanswered 15% adds nothing
 
 
 def test_negative_evidence_cannot_cross_into_an_adjacent_skill():

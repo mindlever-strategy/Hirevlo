@@ -253,7 +253,7 @@ def run_brief(database, work, runner):
 def plan_briefs(database, opening_id, shadow):
     from .mode import agent_model_id
     from .orchestrator import _applications, _opening, queue_agent_tasks
-    if not agent_model_id():
+    if not agent_model_id("decision_brief"):
         return 0
     wanted, common = [], {"agent": "decision_brief", "switch": "decision_brief"}
     with database.connect() as connection:

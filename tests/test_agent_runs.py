@@ -116,7 +116,7 @@ def test_modes_and_plans_default_to_the_existing_behaviour(monkeypatch):
     needs_model = {"INTERVIEW_SCREENING_MODE": "agent"}
     assert screening_plan(needs_model).kind == "screen_candidate"              # no model id: the agent cannot run
     assert screening_plan(needs_model | {"INTERVIEW_SCREENING_MODEL_ID": "m"}).kind == "agent_run"
-    assert agent_model_id({"INTERVIEW_AGENT_MODEL_ID": "a", "INTERVIEW_SCREENING_MODEL_ID": "b"}) == "a"
+    assert agent_model_id("resume_check", {"INTERVIEW_AGENT_MODEL_ID": "a", "INTERVIEW_SCREENING_MODEL_ID": "b"}) == "a"
     shadow = screening_plan({"INTERVIEW_SCREENING_MODE": "shadow", "INTERVIEW_AGENT_MODEL_ID": "m"})
     assert (shadow.kind, shadow.shadow) == ("screen_candidate", True)
 

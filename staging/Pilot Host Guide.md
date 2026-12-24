@@ -87,7 +87,8 @@ Write the parameters to `.local\pilot-host-params.json` (not committed):
 
 `DatabaseSubnetIds` needs two subnets of that VPC in different Availability Zones. Creating the database takes about 10 minutes.
 
-Every model id the app is configured with (`INTERVIEW_*_MODEL_ID`) must appear: inference profile ids (`us.…`) in
+Every model id the app is configured with (`INTERVIEW_*_MODEL_ID` and
+`INTERVIEW_AGENT_MODELS`; `python -m interview_mvp models` lists them) must appear: inference profile ids (`us.…`) in
 `BedrockInferenceProfileIds`, and the model each one routes to (the same id without the `us.` prefix) in
 `BedrockModelIds`. Leave `SourceRepositoryUrl` blank to copy the code by hand instead (see "Without Git" below).
 

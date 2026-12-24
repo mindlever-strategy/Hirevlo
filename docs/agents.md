@@ -51,7 +51,8 @@ connects each kind of proposal to the function that applies it.
 | Setting | Meaning |
 |---|---|
 | `INTERVIEW_AGENTS` | For example `communication=propose,resume_check=shadow`. Values: `off`, `shadow` (stored for comparison, shown to nobody), `propose` (reaches Approvals). `all=...` sets every agent. A mistake is logged and leaves that agent off. |
-| `INTERVIEW_AGENT_MODEL_ID` | The Bedrock model for the agents. Falls back to `INTERVIEW_SCREENING_MODEL_ID`. Without either, only the agents that need no model run. |
+| `INTERVIEW_AGENT_MODELS` | A model of its own for some agents, for example `job_setup=MODEL_ID,answer_review=MODEL_ID`. Names are those in the table above; `scheduling` uses no model. An agent that is not listed uses the shared model below. A mistake is logged and ignored. |
+| `INTERVIEW_AGENT_MODEL_ID` | The shared Bedrock model for the agents. Falls back to `INTERVIEW_SCREENING_MODEL_ID`. Without either, only the agents that need no model run. |
 | `INTERVIEW_AGENT_MAX_STEPS`, `_MAX_TOOL_CALLS`, `_MAX_TOKENS`, `_MAX_USD`, `_MAX_SECONDS` | Limits for one run of a LangGraph agent. A run that reaches one stops, and the step is left to a person. |
 | `INTERVIEW_WORKING_HOURS` | When interviews may be offered, for example `10:00-18:00+05:30` (the default), Monday to Friday. |
 | `INTERVIEW_SCREENING_MODE` | Which evaluator screens a resume. See `docs/screening-agent.md`. |
@@ -60,6 +61,14 @@ connects each kind of proposal to the function that applies it.
 python -m interview_mvp pause-agents --reason "Checking a wrong suggestion"    # stops new agent work everywhere
 python -m interview_mvp resume-agents --reason "Checked"
 ```
+
+```powershell
+python -m interview_mvp models      # which model every step uses, and what will not work. No AWS call, no cost.
+```
+
+`models.py` lists what differs between the models: whether they accept a temperature, think first, read images or PDFs, and use
+tools. Requests are adapted there, so an agent never needs changing for a new model. Add a model to that list before using it.
+The command cannot see whether AWS lets the account use a model, or how good its answers are: that takes the evals below.
 
 What is already prepared can still be decided while the agents are paused. Pausing an opening also stops its agents.
 

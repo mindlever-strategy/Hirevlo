@@ -86,7 +86,7 @@ class OpeningAgentWorker:
         run = self._claim()
         if run is None:
             return False
-        switch, model_id = agent_switches(self.environ)[run["agent"]], agent_model_id(self.environ)
+        switch, model_id = agent_switches(self.environ)[run["agent"]], agent_model_id(run["agent"], self.environ)
         drafts, error = [], None
         if switch != "off" and model_id:
             try:
