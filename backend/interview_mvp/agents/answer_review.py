@@ -301,5 +301,5 @@ def plan_answer_review(database, opening_id, shadow):
             wanted += [marking] if marking else []
             draft = None if marking else decision_draft(connection, opening, application, round_)
             drafts += [draft] if draft else []
-    queued = queue_agent_tasks(database, wanted) if agent_model_id() else 0
+    queued = queue_agent_tasks(database, wanted) if agent_model_id("answer_review") else 0
     return queued + write_proposals(database, opening_id, "answer_review", shadow, drafts)

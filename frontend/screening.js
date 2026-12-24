@@ -3,6 +3,8 @@ const SCREENING_GROUPS = [
   ["preferred", "Preferred qualifications"],
   ["competency", "Weighted competencies"],
 ];
+// Manual reviews, best first. The server works these out (screening_rules.py); they never change the recommendation.
+const REVIEW_NEEDS = { check_first: "Check first", one_question: "One question away", several_unknowns: "Several things unknown", unlikely: "Unlikely match" };
 const screeningFilters = new Map();
 const bulkScreeningResults = new Map();
 
@@ -11,6 +13,22 @@ function screeningMetrics(result) {
   const score = result.score == null ? "Unscored" : result.score + "/100";
   metrics.append(stat("Competency score", score), stat("Evidence coverage", result.coverage + "%"));
   return metrics;
+}
+
+function reviewNeeds(review, points) {
+  const text = {
+    check_first: "Read the reasons below before relying on this result.",
+    one_question: "A clear answer about " + points[0] + " would be enough for a shortlist recommendation.",
+    several_unknowns: "Ask about: " + points.join(", ") + ".",
+    unlikely: "Even if every open point were confirmed, this resume would not meet the approved policy.",
+  }[review];
+  return node("p", text);
+}
+
+// Results from before unanswered criteria counted: their stored score left those out, so rank them on the same terms.
+function rankingScore(item) {
+  if (!item.current || item.result.score == null) return -1;
+  return item.result.rules < 2 ? item.result.score * item.result.coverage / 100 : item.result.score;
 }
 
 function screeningQueue(rows, opening, applications, batches, base) {
@@ -30,7 +48,8 @@ function screeningQueue(rows, opening, applications, batches, base) {
       (application.rescreen_required && ["screening_review", "decision_recorded"].includes(state)));
     const label = linked ? "Linked duplicate" : duplicate ? "Duplicate review" : failed ? "Screening failed" :
       pending ? "Screening " + result.task_status : application.rescreen_required ? "Re-screen required" :
-      decision ? "Approved " + pretty(decision).toLowerCase() : current ? "AI · " + pretty(result.recommendation) : stageLabel(state);
+      decision ? "Approved " + pretty(decision).toLowerCase() : current ? "AI · " + pretty(result.recommendation) +
+        (REVIEW_NEEDS[result.review] ? " · " + REVIEW_NEEDS[result.review].toLowerCase() : "") : stageLabel(state);
     const tone = linked || duplicate || application.rescreen_required ? "attention" : failed ? "danger" :
       decision ? stageTone(decision) : current ? stageTone(result.recommendation) : stageTone(state);
     return { application, result, current, decision, ready, label, tone, duplicate, linked, failed, pending };
@@ -62,8 +81,10 @@ function screeningQueue(rows, opening, applications, batches, base) {
   const heading = node("div", null, { class: "shortlist-table-head" });
   for (const label of ["Candidate", "Status", "Score", "Coverage", ""]) heading.append(node("span", label));
   table.append(heading, results);
-  const sorted = [...cases].sort((a, b) => (b.current ? b.result.score ?? -1 : -1) - (a.current ? a.result.score ?? -1 : -1) ||
-    (b.current ? b.result.coverage : 0) - (a.current ? a.result.coverage : 0) || a.application.name.localeCompare(b.application.name));
+  const order = Object.keys(REVIEW_NEEDS);
+  const place = item => active === "other" && order.includes(item.result?.review) ? order.indexOf(item.result.review) : order.length;
+  const byRank = (a, b) => place(a) - place(b) || rankingScore(b) - rankingScore(a) ||
+    (b.current ? b.result.coverage : 0) - (a.current ? a.result.coverage : 0) || a.application.name.localeCompare(b.application.name);
   function selectFilter(id) {
     active = id;
     screeningFilters.set(opening.id, id);
@@ -73,7 +94,7 @@ function screeningQueue(rows, opening, applications, batches, base) {
   function updateRows() {
     const query = search.value.trim().toLowerCase();
     const matcher = filters.find(filter => filter[0] === active)?.[2] || filters[0][2];
-    const matches = sorted.filter(item => matcher(item) && (item.application.name + " " + (item.application.email || "")).toLowerCase().includes(query));
+    const matches = cases.filter(item => matcher(item) && (item.application.name + " " + (item.application.email || "")).toLowerCase().includes(query)).sort(byRank);
     results.replaceChildren(...matches.map(item => {
       const row = node("a", null, { href: "#" + opening.id + "/" + item.application.id, class: "shortlist-row" });
       const copy = node("div", null, { class: "shortlist-identity" });
@@ -187,6 +208,10 @@ function screeningReviewPanel(review, application, opening, applicationBase) {
     panel.append(summary, screeningMetrics(record),
       node("small", "Verified resume revision " + record.profile_revision +
         (current ? " · Active job criteria" : " · Earlier job criteria or application revision")));
+    if (snapshot.review) panel.append(node("h3", REVIEW_NEEDS[snapshot.review], { class: "evidence-heading" }), reviewNeeds(snapshot.review, snapshot.open_points));
+    if ((snapshot.rules ?? 1) < 2) panel.append(node("p", "Scored under an earlier rule that left unanswered criteria out of the score. Compare it with newer results carefully.", { class: "muted" }));
+    if (review.hidden_details?.length) panel.append(node("p", "Personal details hidden from the AI: " +
+      review.hidden_details.map(item => item.kind + " (" + item.location + ")").join(", ") + ".", { class: "muted" }));
     panel.append(node("h3", "Why this recommendation", { class: "evidence-heading" }),
       list(snapshot.reasons.map(reason => node("span", reason)), ""), node("h3", "Evidence against the role criteria", { class: "evidence-heading" }));
     const evidence = new Map(snapshot.evidence.map(item => [item.id, item]));

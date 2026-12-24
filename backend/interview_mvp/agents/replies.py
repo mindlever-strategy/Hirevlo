@@ -21,6 +21,7 @@ from ..plans import active_rounds, progress
 from ..profile_schema import profile_from_record
 from ..worker import RetryableTaskError
 from .actions import round_messages, sent, session_for_round
+from .runtime import LeaseLost
 
 SENSITIVE = {"outcome", "pay", "complaint", "accommodation", "legal", "withdrawal", "other"}
 LABELS = {"process": "a question about the process", "role": "a question about the role", "technical": "a technical problem",
@@ -116,6 +117,8 @@ def draft_reply(reply, facts, converse, model_id):
             inferenceConfig={"temperature": 0, "maxTokens": 900})
     except ValueError:
         return "other", "", []
+    except LeaseLost:
+        raise
     except Exception as error:
         raise RetryableTaskError(type(error).__name__) from error       # it only reads, so trying again is safe
     if refusal(draft, facts):

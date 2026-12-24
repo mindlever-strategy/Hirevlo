@@ -15,6 +15,7 @@ from typing import Callable, TypeVar
 from pydantic import BaseModel
 
 from .model_telemetry import observed_converse
+from .models import fitted, read_timeout as timeout_for
 
 
 T = TypeVar("T", bound=BaseModel)
@@ -27,15 +28,17 @@ class ModelOutputError(ValueError):
 
 
 def bedrock_converse(read_timeout: int = 65, connect_timeout: int = 5) -> Callable[..., dict]:
-    """A `converse(**request)` function for Bedrock. boto3 loads on first use so importing the app does not need AWS."""
+    """A `converse(**request)` function for Bedrock, which adapts each request to its model (see `models`).
+    boto3 loads on first use so importing the app does not need AWS."""
     def converse(**request):
         import boto3
         from botocore.config import Config
 
         client = boto3.client("bedrock-runtime", config=Config(
-            connect_timeout=connect_timeout, read_timeout=read_timeout, retries={"total_max_attempts": 1},
+            connect_timeout=connect_timeout, read_timeout=timeout_for(request.get("modelId", ""), read_timeout),
+            retries={"total_max_attempts": 1},
         ))
-        return client.converse(**request)
+        return client.converse(**fitted(request))
 
     return converse
 

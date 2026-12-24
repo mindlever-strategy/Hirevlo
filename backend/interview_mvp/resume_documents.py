@@ -106,6 +106,31 @@ def read_pdf(data, *, inspect_only=False):
     return sources
 
 
+def pdf_page_images(data, *, max_pages, max_bytes):
+    """Each page as a JPEG, in order, for a model that reads images but not PDFs."""
+    images = []
+    try:
+        with PDF_LOCK, closing(pdfium.PdfDocument(data)) as document:
+            if len(document) > max_pages:
+                raise ResumeParseError(f"The configured model can read scanned PDFs of up to {max_pages} pages. Upload a shorter file.")
+            for index in range(len(document)):
+                with closing(document[index]) as page:
+                    scale = min(150 / 72, 2000 / max(page.get_size()))      # 150 dpi, and never a huge bitmap for an odd page size
+                    with closing(page.render(scale=scale)) as bitmap:
+                        picture = bitmap.to_pil().convert("RGB")
+                for quality in (85, 60):
+                    output = BytesIO()
+                    picture.save(output, "JPEG", quality=quality)
+                    if output.tell() <= max_bytes:
+                        break
+                else:
+                    raise ResumeParseError("A page of this PDF is too detailed for the document model. Upload a smaller scan.")
+                images.append(output.getvalue())
+    except (pdfium.PdfiumError, OSError, ValueError, OverflowError, ZeroDivisionError) as error:
+        raise ResumeParseError("The PDF could not be read. Check whether it is corrupt or password-protected.") from error
+    return images
+
+
 def extract_sources(filename, data, model_reader=None):
     error = validate_upload(filename, data)
     if error:

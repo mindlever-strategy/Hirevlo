@@ -63,12 +63,13 @@ A later revision is drafted as a new version. The current approved version keeps
 ### 3.3 Evidence-backed screening (M4)
 
 - **Recruiter** queues screening. The task pins the approved criteria version and the verified profile revision.
-- **`screen_candidate` task** sends the criteria and selected evidence excerpts, not the whole resume, to Nova 2 Lite. Contact fields are excluded, and explicit identifiers such as stated ages are stripped where practical. The model returns one finding per criterion: `met`, `partially_met`, `demonstrated_gap` or `insufficient_evidence`, each citing evidence IDs.
+- **`screen_candidate` task** sends the criteria and selected evidence excerpts, not the whole resume, to Nova 2 Lite. Contact fields are excluded, and statements about the person, such as a stated age, are removed (`personal_details.py`) while the rest of the line stays. The recruiter sees which kinds of detail were hidden and where. The model returns one finding per criterion: `met`, `partially_met`, `demonstrated_gap` or `insufficient_evidence`, each citing evidence IDs.
 - **Validation.** The application rejects unknown or duplicate criteria, invalid or missing evidence references, and a "demonstrated gap" that the cited excerpt does not actually show. A rejected result goes back for retry and is never used.
 - **Deterministic scoring.** This step runs in code, not in the model:
-  - *Score* = weighted points over assessable criteria (met = full weight, partially met = half, gap = zero), on a 0–100 scale.
+  - *Score* = weighted points over the total weight (met = full weight, partially met = half, gap or no evidence = zero), on a 0–100 scale. A resume that is silent about something never scores above one that partly shows it.
   - *Coverage* = the percentage of total weight that could be assessed.
   - The recommendation is **manual review** when coverage is below policy, a mandatory criterion lacks clear evidence, cited evidence conflicts, or the profile predates policy approval. Otherwise it is **reject** for a documented mandatory gap (if the policy allows it), **shortlist** at or above the threshold, and **manual review** below it.
+  - A manual review also says what it needs: *check first* (instruction-like text, an unfinished run, or only a policy reason), *one question away* (one confirmed answer would meet the policy), *several things unknown*, or *unlikely match* (it would not meet the policy even if every open point were confirmed). This orders the list and never changes the recommendation.
 - **Gate — recruiter approves, requests clarification or overrides, with a reason.** The recommendation and the human decision are stored separately. A recommendation alone never produces an email.
 
 ### 3.4 Candidate email and replies (M5)
@@ -270,7 +271,7 @@ A live synthetic run of the two-model workflow made seven model calls for an est
 
 | Area | Environment variables |
 | --- | --- |
-| Models | `INTERVIEW_BEDROCK_MODEL_ID`, `INTERVIEW_RESUME_MODEL_ID`, `INTERVIEW_SCREENING_MODEL_ID`, `INTERVIEW_ASSESSMENT_MODEL_ID`, `INTERVIEW_MODEL_PRICING_JSON`, `AWS_REGION` |
+| Models | `INTERVIEW_BEDROCK_MODEL_ID`, `INTERVIEW_RESUME_MODEL_ID`, `INTERVIEW_SCREENING_MODEL_ID`, `INTERVIEW_ASSESSMENT_MODEL_ID`, `INTERVIEW_AGENT_MODEL_ID`, `INTERVIEW_AGENT_MODELS`, `INTERVIEW_MODEL_PRICING_JSON`, `AWS_REGION` |
 | Transcription | `INTERVIEW_ASSESSMENT_TRANSCRIBER` (`aws`, `whisper` or `whisper-api`), `INTERVIEW_ASSESSMENT_TRANSCRIBE_BUCKET`, `INTERVIEW_ASSESSMENT_TRANSCRIBE_REGION`, `INTERVIEW_ASSESSMENT_LANGUAGE`, `INTERVIEW_WHISPER_URL`, `INTERVIEW_WHISPER_SERVICE_TOKEN`, `INTERVIEW_WHISPER_MODEL`, `INTERVIEW_WHISPER_LANGUAGE`, `INTERVIEW_WHISPER_PORT`, `OPENAI_API_KEY` |
 | Email (SES) | `INTERVIEW_EMAIL_PROVIDER`, `INTERVIEW_EMAIL_FROM`, `INTERVIEW_EMAIL_REPLY_DOMAIN`, `INTERVIEW_SES_REGION`, `INTERVIEW_SES_CONFIGURATION_SET`, `INTERVIEW_SES_QUEUE_URL`, `INTERVIEW_SES_OUTBOUND_TOPIC`, `INTERVIEW_SES_INBOUND_TOPIC`, `INTERVIEW_SES_INBOUND_BUCKET`, `INTERVIEW_SES_INBOUND_PREFIX`, `INTERVIEW_SES_ALLOWED_RECIPIENTS` |
 | Email (Resend) | `INTERVIEW_EMAIL_RESEND_KEY`, `INTERVIEW_EMAIL_WEBHOOK_SECRET` |

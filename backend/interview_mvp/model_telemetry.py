@@ -23,11 +23,11 @@ def model_context(database, opening_id, operation_id, stage):
         _context.reset(token)
 
 
-def estimated_cost(model_id, input_tokens, output_tokens):
+def estimated_cost(model_id, input_tokens, output_tokens, environ=os.environ):
     if input_tokens is None or output_tokens is None:
         return None
     try:
-        pricing = json.loads(os.environ.get("INTERVIEW_MODEL_PRICING_JSON", "{}"))[model_id]
+        pricing = json.loads(environ.get("INTERVIEW_MODEL_PRICING_JSON", "{}"))[model_id]
         rate_in = Decimal(str(pricing["input_per_million_usd"]))
         rate_out = Decimal(str(pricing["output_per_million_usd"]))
         if not all(rate.is_finite() and rate >= 0 for rate in (rate_in, rate_out)):

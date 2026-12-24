@@ -4,7 +4,7 @@ from .database import WorkflowError, audit, encode, identifier, one, timestamp
 from .profile_schema import JobProfile
 from .resume_duplicates import duplicate_blocks_progress
 from .resume_profile import ResumeProfile
-from .screening_rules import local_evaluate, screening_criteria, screening_evidence, scored_result
+from .screening_rules import hidden_details, local_evaluate, screening_criteria, screening_evidence, scored_result
 from .workflow import application_for, apply_stage, check_opening_state, check_version, latest_resume_revision, opening_for
 
 
@@ -82,7 +82,7 @@ class ScreeningReview:
             opening_for(connection, opening_id, actor)
             rows = connection.execute("""
                 SELECT a.id AS application_id, a.name, a.stage, a.rescreen_required,
-                       t.status AS task_status, t.last_error, r.recommendation, r.score, r.coverage,
+                       t.status AS task_status, t.last_error, r.recommendation, r.score, r.coverage, r.result,
                        r.id AS result_id, d.disposition, d.screening_result_id
                 FROM applications a
                 LEFT JOIN tasks t ON t.id = (
@@ -100,7 +100,13 @@ class ScreeningReview:
                 ORDER BY CASE WHEN t.status = 'failed' THEN 0 WHEN a.rescreen_required = 1 THEN 1
                               WHEN a.stage = 'screening_review' THEN 2 ELSE 3 END, a.name, a.id
             """, (opening_id,))
-            return [dict(row) for row in rows]
+            return [self._queue_row(dict(row)) for row in rows]
+
+    @staticmethod
+    def _queue_row(row):
+        content = json.loads(row.pop("result") or "{}")
+        return row | {"review": content.get("review"), "open_points": content.get("open_points", []),
+                      "rules": content.get("rules", 1) if content else None}
 
     def detail(self, actor, opening_id, application_id):
         with self.database.connect() as connection:
@@ -111,8 +117,12 @@ class ScreeningReview:
             reviewer = None
             if decision is not None:
                 reviewer = one(connection, "SELECT username FROM staff WHERE id = ?", (decision["approved_by"],))["username"]
+            resume = result and connection.execute(
+                "SELECT content FROM resume_profile_versions WHERE application_id = ? AND revision = ?",
+                (application_id, result["profile_revision"])).fetchone()
             return {
                 "result": dict(result) | {"result": json.loads(result["result"])} if result else None,
+                "hidden_details": hidden_details(ResumeProfile.model_validate_json(resume["content"])) if resume else [],
                 "decision": dict(decision) | {"reviewer": reviewer} if decision else None,
                 "reviewable": opening["state"] == "active" and is_reviewable(connection, opening, application, result),
             }

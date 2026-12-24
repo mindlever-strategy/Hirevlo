@@ -14,6 +14,7 @@ import time
 
 from ..database import timestamp
 from ..model_telemetry import record_model_call
+from ..models import known, output_limit, read_timeout as timeout_for
 from ..screening_rules import ScreeningFailure
 from ..worker import LEASE_SECONDS
 
@@ -124,14 +125,16 @@ class TaskHooks:
 
 
 def bedrock_chat_model(model_id: str, *, max_tokens: int = 4096, read_timeout: int = 65):
-    """The Bedrock chat model (Converse API through langchain-aws). Temperature 0; one attempt per call, because the
+    """The Bedrock chat model (Converse API through langchain-aws). Temperature 0 where the model accepts it; one attempt per call, because the
     graph resumes from its checkpoint and the worker owns retries."""
     from botocore.config import Config
     from langchain_aws import ChatBedrockConverse
 
+    model = known(model_id)
     return ChatBedrockConverse(
-        model=model_id, temperature=0, max_tokens=max_tokens, region_name=os.environ.get("AWS_REGION") or None,
-        config=Config(connect_timeout=5, read_timeout=read_timeout, retries={"total_max_attempts": 1}),
+        model=model_id, temperature=0 if model is None or model.temperature else None, max_tokens=output_limit(model_id, max_tokens),
+        region_name=os.environ.get("AWS_REGION") or None,
+        config=Config(connect_timeout=5, read_timeout=timeout_for(model_id, read_timeout), retries={"total_max_attempts": 1}),
     )
 
 

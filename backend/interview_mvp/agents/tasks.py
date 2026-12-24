@@ -40,10 +40,16 @@ def graph_runner(database, work, stage, model_id, model_factory, clock, environ)
 
 def run_agent_work(database, work, *, model_factory=None, converse=None, clock=time.time, environ=os.environ) -> WorkResult:
     agent, switch = work.payload["agent"], agent_switches(environ)[work.payload["switch"]]
-    model_id = agent_model_id(environ)
+    model_id = agent_model_id(work.payload["switch"], environ)
     if switch == "off" or not model_id:
         return WorkResult()                         # switched off after it was queued
     shadow = switch == "shadow"
+    hooks, call = TaskHooks(database, work, model_id, clock=clock, stage=agent), converse or bedrock_converse()
+
+    def leased(**request):
+        hooks.heartbeat()                           # several slow calls in a row must not outlast the task's lease
+        return call(**request)
+
     try:
         if agent == "resume_check":
             from .resume_check import run_resume_check
@@ -57,15 +63,15 @@ def run_agent_work(database, work, *, model_factory=None, converse=None, clock=t
             from .answer_review import run_answer_review
             with model_context(database, work.opening_id, work.operation_id, "answer_review"):
                 try:
-                    drafts = run_answer_review(database, work, converse or bedrock_converse(), model_id)
-                except (KeyError, WorkflowError):
+                    drafts = run_answer_review(database, work, leased, model_id)
+                except (KeyError, LeaseLost, WorkflowError):
                     raise
                 except Exception as error:
                     raise RetryableTaskError(type(error).__name__) from error
         elif agent == "reply":
             from .replies import run_reply
             with model_context(database, work.opening_id, work.operation_id, "reply"):
-                drafts = run_reply(database, work, converse or bedrock_converse(), model_id)
+                drafts = run_reply(database, work, leased, model_id)
         else:
             raise ValueError("Unknown agent")
     except ModelCallFailed as error:

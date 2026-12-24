@@ -36,7 +36,7 @@ def run_agent_task(database, work, *, model_factory=None, clock=time.time, envir
 
     shadow = bool(work.payload.get("shadow"))
     criteria, sources, policy, approved_policy = screening_inputs(database, work)
-    model_id = agent_model_id(environ)
+    model_id = agent_model_id("screening", environ)
     started = time.monotonic()
     if not sources:
         # No evidence is a valid case with zero coverage, not a model job (the single path does the same).

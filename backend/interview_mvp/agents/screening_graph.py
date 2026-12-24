@@ -121,7 +121,8 @@ def agent_result(outcome: AgentOutcome, criteria, evidence, policy, *, approved_
     if outcome.injection and INJECTION_REASON not in reasons:
         reasons.insert(0, INJECTION_REASON)
     forced = outcome.halt or outcome.injection
-    return result.model_copy(update={"reasons": reasons, "recommendation": "manual_review" if forced else result.recommendation})
+    changes = {"recommendation": "manual_review", "review": "check_first", "open_points": []} if forced else {}
+    return result.model_copy(update={"reasons": reasons} | changes)
 
 
 class ScreeningAgent(ToolAgent):

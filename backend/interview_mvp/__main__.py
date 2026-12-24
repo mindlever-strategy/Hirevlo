@@ -87,7 +87,16 @@ def main():
                                 ("resume-agents", "Let the agents prepare work again")):
         command = commands.add_parser(action, help=description)
         command.add_argument("--reason", required=True)
+    commands.add_parser("models", help="Show which AI model each step uses and what will not work (no AWS call, no cost)")
     args = parser.parse_args()
+
+    if args.command == "models":
+        from .models import check
+        lines, problems = check()
+        print("\n".join(lines))
+        print("\nProblems:\n" + "\n".join(f"  - {problem}" for problem in problems) if problems else "\nNo problems found in the settings.")
+        print("Not checked: whether AWS lets this account use each model, and how well the model does the work.")
+        raise SystemExit(1 if problems else 0)
 
     if args.command == "serve":
         provider = os.environ.get("INTERVIEW_EMAIL_PROVIDER", "").strip().lower() or ("resend" if os.environ.get("INTERVIEW_EMAIL_RESEND_KEY") else "none")
