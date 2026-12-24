@@ -172,7 +172,7 @@ def test_closing_needs_every_candidate_resolved_and_every_notice_sent(email_app)
         assert email_worker(environment, provider).run_once()
         assert len(inbox.sent) == 1 and inbox.sent[0]["to"] == ["ada.closing@example.test"]
         closed = manager.post(base + "/closure", headers=REQUEST, json=REASON)
-        assert closed.status_code == 200 and closed.json()["state"] == "closed", closed.text
+        assert closed.status_code == 200 and closed.json()["state"] == "closed", (closed.text, manager.get(base + "/closure").json())
         summary = manager.get(base).json()
         assert summary["state"] == "closed" and summary["ended_at"] and summary["open_days"] == 0
         assert summary["identity_images"] == 0 and summary["identity_images_expire_at"] is None

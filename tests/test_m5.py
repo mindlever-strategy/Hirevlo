@@ -38,6 +38,7 @@ class ControlledInbox:
         assert request.get_header("Authorization") == "Bearer fixture-resend-key"
         assert key and key.startswith("outreach:")
         assert all(address.endswith("@example.test") for address in payload["to"])
+        assert request.get_header("User-agent") == "hirevlo/1"         # Resend refuses requests without one
         self.requests.append((key, payload))
         if self.mode in {"once_429", "rejected"}:
             code = 429 if self.mode == "once_429" else 422
@@ -56,8 +57,10 @@ def email_app(environment):
     inbox = ControlledInbox()
     provider = ResendEmail("fixture-resend-key", "Recruiting <team@example.test>", "replies.example.test",
                            transport=inbox.transport)
+    # The tests run the email worker themselves, so no background worker may share the task queue: every worker
+    # recovers expired leases of all task kinds, and one that runs mid-send could move the test's email to reconcile.
     environment.app = create_app(environment.path, allowed_hosts=("testserver",), generate_profiles=False,
-                                 parse_resumes=False, screen_candidates=False, email_provider=provider,
+                                 parse_resumes=False, screen_candidates=False, run_agents=False, email_provider=provider,
                                  email_webhook_secret=SECRET, dispatch_email=False)
     return environment, inbox, provider
 
