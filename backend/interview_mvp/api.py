@@ -13,7 +13,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.datastructures import UploadFile
@@ -74,14 +74,27 @@ LEGAL_LINKS = re.compile(r'<span class="legal-links">.*?</span>', re.DOTALL)
 DRAFT_NOTE = re.compile(r'<p class="draft-note">.*?</p>', re.DOTALL)
 
 
-def page(name, *, private=False, contact=None, legal=None):
+CRAWL_BLOCKED = ("/api/", "/setup/", "/trial/", "/assessment/", "/book/", "/round/", "/status/")
+PRIVATE_PAGES = {"/app", "/admin"}
+PRIVATE_PREFIXES = ("/api/", "/setup/", "/trial/", "/assessment/", "/book/", "/round/", "/status/")
+ORIGIN_TAG = re.compile(r'[ \t]*<(?:link|meta)[^>\n]*\{\{site_origin\}\}[^>\n]*>\n?')
+ORIGIN_SCRIPT = re.compile(r'[ \t]*<script type="application/ld\+json">(?:(?!</script>).)*?\{\{site_origin\}\}.*?</script>\n?', re.DOTALL)
+
+
+def page(name, *, private=False, contact=None, legal=None, origin=None):
     """Serve a page whose script and style addresses carry a content hash, so no browser keeps a stale copy after an upgrade.
-    Without ``legal`` its links to the terms and privacy pages are left out, because those pages aren't published."""
+    Without ``legal`` its links to the terms and privacy pages are left out, because those pages aren't published.
+    ``origin`` is the public address; without it, tags that need an absolute address (canonical, social previews,
+    structured data) are left out rather than pointing at a guess."""
     def tagged(match):
         asset = STATIC / match.group(1).removeprefix("/assets/")
         version = hashlib.sha256(asset.read_bytes()).hexdigest()[:12] if asset.is_file() else "missing"
         return f'{match.group(1)}?v={version}"'
     content = ASSET_REFERENCE.sub(tagged, (STATIC / name).read_text(encoding="utf-8"))
+    if origin:
+        content = content.replace("{{site_origin}}", origin.rstrip("/"))
+    else:
+        content = ORIGIN_SCRIPT.sub("", ORIGIN_TAG.sub("", content))
     if contact:
         content = content.replace(CONTACT_PLACEHOLDER, html.escape(contact))
     if legal is None:
@@ -573,6 +586,9 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
         response.headers["Referrer-Policy"] = "no-referrer"
         if public_origin and public_origin.startswith("https://"):
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        path = request.url.path
+        if path in PRIVATE_PAGES or path.startswith(PRIVATE_PREFIXES):
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         elif "Cache-Control" not in response.headers:
@@ -628,20 +644,58 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
         if workspace:
             return RedirectResponse(workspace, status_code=303, headers={"Cache-Control": "no-store"})
         # Not cached: the same address answers differently once someone signs in.
-        return page("landing.html", private=True, contact=contact_email, legal=legal)
+        return page("landing.html", private=True, contact=contact_email, legal=legal, origin=public_origin)
 
     @app.get("/home")
     def landing_page():
         """Where the logo on the public pages leads: always the landing page, signed in or not."""
         if not public_pages:
             return RedirectResponse("/app", status_code=303, headers={"Cache-Control": "no-store"})
-        return page("landing.html", contact=contact_email, legal=legal)
+        return page("landing.html", contact=contact_email, legal=legal, origin=public_origin)
 
     @app.get("/pricing")
     def pricing_page():
         if not public_pages:
             return RedirectResponse("/app", status_code=303, headers={"Cache-Control": "no-store"})
-        return page("pricing.html", contact=contact_email, legal=legal)
+        return page("pricing.html", contact=contact_email, legal=legal, origin=public_origin)
+
+    def crawl_origin(request: Request):
+        return (public_origin or str(request.base_url)).rstrip("/")
+
+    @app.get("/robots.txt")
+    def robots_file(request: Request):
+        if not public_pages:
+            return PlainTextResponse("User-agent: *\nDisallow: /\n")
+        lines = []
+        # Named so the policy for AI search and answer engines is explicit. Private pages stay closed to all of them.
+        for agent in ("*", "GPTBot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "ClaudeBot", "Google-Extended"):
+            lines += [f"User-agent: {agent}", "Allow: /", *(f"Disallow: {path}" for path in CRAWL_BLOCKED), ""]
+        lines.append(f"Sitemap: {crawl_origin(request)}/sitemap.xml")
+        return PlainTextResponse("\n".join(lines) + "\n", headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/sitemap.xml")
+    def sitemap_file(request: Request):
+        if not public_pages:
+            raise WorkflowError(404, "Not found")
+        origin = crawl_origin(request)
+        paths = ["/", "/pricing", "/trial"] + (["/terms", "/privacy"] if legal is not None else [])
+        body = "".join(f"  <url><loc>{origin}{path}</loc></url>\n" for path in paths)
+        return Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                        + body + "</urlset>\n", media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/llms.txt")
+    def llms_file(request: Request):
+        if not public_pages:
+            raise WorkflowError(404, "Not found")
+        origin = crawl_origin(request)
+        text = (STATIC / "llms.txt").read_text(encoding="utf-8").replace("{{site_origin}}", origin)
+        if legal is None:
+            text = "\n".join(line for line in text.splitlines() if "/terms" not in line and "/privacy" not in line) + "\n"
+        if contact_email:
+            text = text.replace(CONTACT_PLACEHOLDER, contact_email)
+        else:
+            text = "\n".join(line for line in text.splitlines() if CONTACT_PLACEHOLDER not in line and line != "## Contact") + "\n"
+        return PlainTextResponse(text, headers={"Cache-Control": "public, max-age=3600"})
 
     @app.get("/terms")
     def terms_page():
@@ -654,7 +708,7 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
     def legal_page(name):
         if legal is None:
             raise WorkflowError(404, "This page isn't published yet.")
-        return page(name, contact=contact_email, legal=legal)
+        return page(name, contact=contact_email, legal=legal, origin=public_origin)
 
     @app.get("/app")
     def workspace_page():
@@ -686,7 +740,7 @@ def create_app(db_path: Path | str | None = None, *, secure_cookie: bool = True,
     def trial_page():
         if not public_pages:
             return RedirectResponse("/app", status_code=303, headers={"Cache-Control": "no-store"})
-        return page("trial.html", contact=contact_email, legal=legal)
+        return page("trial.html", contact=contact_email, legal=legal, origin=public_origin)
 
     @app.get("/trial/{token}")
     def trial_setup_page(token: str):

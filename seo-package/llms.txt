@@ -1,0 +1,22 @@
+# HireVlo
+
+> HireVlo is hiring software from BlaiseLogic Technology Private Limited. It screens resumes, runs eligibility questions, timed tests, recorded voice rounds and panel interviews, and attaches the source quote to every AI finding. AI prepares each step. A person on the hiring team makes every decision.
+
+## Key facts
+- AI never rejects a candidate automatically. A person records every rejection.
+- No hiring email is sent until a recruiter approves it.
+- Candidates open a private link and record voice answers in their own time. HireVlo does not phone candidates.
+- Voice rounds support English today. There is no coding test; engineering plans use a take-home assignment and a technical interview.
+- Identity checks use an emailed code or an ID photo reviewed by a person.
+- Text in a resume that tries to instruct the AI is flagged for human review.
+- The reason, evidence and reviewer for each decision stay on record. Files, recordings and messages are erased on request.
+- Pricing is per assessed candidate, counted once per opening, in US dollars excluding taxes. Screening resumes and adding team members cost nothing extra.
+
+## Pages
+- [Home](https://hirevlo.blaiselogic.com/): product overview, hiring path templates, who decides what
+- [Pricing](https://hirevlo.blaiselogic.com/pricing): free trial, single opening, campus drive, and what counts as an assessed candidate
+- [Privacy](https://hirevlo.blaiselogic.com/privacy)
+- [Terms](https://hirevlo.blaiselogic.com/terms)
+
+## Contact
+foundersoffice@blaiselogic.com
