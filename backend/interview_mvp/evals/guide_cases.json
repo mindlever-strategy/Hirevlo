@@ -1,0 +1,589 @@
+{
+  "version": 1,
+  "labelled_by": "assistant draft, awaiting recruiter review",
+  "notes": [
+    "All people, employers and details are made up.",
+    "expect.findings maps a criterion id to the allowed screening statuses.",
+    "expect.matched names the guide wording the evaluator should report when it relied on a guide wording.",
+    "expect.unknowns lists the criteria that should receive a clarification question, in the order they should be asked.",
+    "expect.same_set_as names another case that must receive exactly the same clarification set."
+  ],
+  "cases": [
+    {
+      "id": "nursing-different-wording",
+      "domain": "nursing",
+      "type": "different_wording",
+      "note": "The resume says dispensed prescribed drugs where the job says administer medication. The guide lists that wording, so the criterion is met and nothing needs asking.",
+      "profile": {
+        "mandatory": ["Administer medication to ward patients"],
+        "competencies": [],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Administer medication to ward patients",
+            "equivalents": ["dispensed prescribed drugs", "gave scheduled doses on a medical ward"],
+            "prompt": "Tell us about a time you gave patients their scheduled medicines on a ward."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Staff nurse, medical ward. Dispensed prescribed drugs to about 12 patients each shift and recorded every dose."
+        }
+      ],
+      "expect": {
+        "findings": { "mandatory-1": ["met"] },
+        "matched": { "mandatory-1": "dispensed prescribed drugs" },
+        "unknowns": []
+      }
+    },
+    {
+      "id": "accounting-silent-mandatory",
+      "domain": "accounting",
+      "type": "silence",
+      "note": "The resume says nothing about month-end close. Silence is insufficient evidence, never a gap, and the criterion gets a question.",
+      "profile": {
+        "mandatory": ["Run the month-end close for a mid-sized company"],
+        "competencies": [],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Run the month-end close for a mid-sized company",
+            "equivalents": ["period-end close", "monthly books closing", "accruals and reconciliations each month"],
+            "prompt": "Walk us through the steps you take to close the books at the end of a month."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Accounts payable clerk at a furniture wholesaler. Processed supplier invoices and prepared payment runs."
+        },
+        {
+          "id": "e2",
+          "field": "skills",
+          "location": "Page 1",
+          "excerpt": "Excel, Tally, invoice matching"
+        }
+      ],
+      "expect": {
+        "findings": { "mandatory-1": ["insufficient_evidence"] },
+        "forbidden_findings": { "mandatory-1": ["demonstrated_gap"] },
+        "unknowns": ["mandatory-1"]
+      }
+    },
+    {
+      "id": "warehouse-no-unknowns",
+      "domain": "logistics",
+      "type": "no_unknowns",
+      "note": "Every mandatory and competency criterion has clear evidence, so the clarification set is empty.",
+      "profile": {
+        "mandatory": ["Operate a forklift", "Use a warehouse management system"],
+        "competencies": [
+          { "name": "Inventory accuracy", "evidence": "Cycle counts and discrepancy handling", "weight": 100 }
+        ],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Operate a forklift",
+            "equivalents": ["reach truck operator", "licensed lift truck driver"],
+            "prompt": "Describe a typical shift moving pallets with a forklift."
+          },
+          {
+            "criterion_id": "mandatory-2",
+            "label": "Use a warehouse management system",
+            "equivalents": ["WMS", "scanner-based stock system"],
+            "prompt": "Which warehouse system have you used, and for which tasks?"
+          },
+          {
+            "criterion_id": "competency-1",
+            "label": "Inventory accuracy",
+            "equivalents": ["cycle counting", "stock reconciliation"],
+            "prompt": "Tell us how you found and fixed a stock count mismatch."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Licensed forklift operator for 4 years at a cold storage depot, loading and unloading around 200 pallets a day."
+        },
+        {
+          "id": "e2",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Used SAP Extended Warehouse Management with hand scanners for putaway, picking and dispatch."
+        },
+        {
+          "id": "e3",
+          "field": "experience",
+          "location": "Page 2",
+          "excerpt": "Ran weekly cycle counts and reconciled stock differences, keeping accuracy above 99 percent."
+        }
+      ],
+      "expect": {
+        "findings": {
+          "mandatory-1": ["met"],
+          "mandatory-2": ["met"],
+          "competency-1": ["met"]
+        },
+        "unknowns": []
+      }
+    },
+    {
+      "id": "teaching-different-wording-competency",
+      "domain": "education",
+      "type": "different_wording",
+      "note": "A competency is stated in other words. The guide wording is recognised and the criterion is not asked about.",
+      "profile": {
+        "mandatory": ["Teaching certificate for secondary school"],
+        "competencies": [
+          { "name": "Classroom management", "evidence": "Keeps a large class focused and calm", "weight": 100 }
+        ],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Teaching certificate for secondary school",
+            "equivalents": ["B.Ed", "PGCE", "state teaching licence"],
+            "prompt": "Which teaching qualification do you hold, and when did you earn it?"
+          },
+          {
+            "criterion_id": "competency-1",
+            "label": "Classroom management",
+            "equivalents": ["led a class of 35 pupils", "managed behaviour in large groups", "kept lessons orderly"],
+            "prompt": "Tell us about a lesson that got disruptive and what you did."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "education",
+          "location": "Page 1",
+          "excerpt": "B.Ed, Mathematics and Science, 2019"
+        },
+        {
+          "id": "e2",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Taught grade 9 mathematics and led a class of 35 pupils, using seating plans and clear routines to keep lessons orderly."
+        }
+      ],
+      "expect": {
+        "findings": {
+          "mandatory-1": ["met"],
+          "competency-1": ["met"]
+        },
+        "matched": {
+          "mandatory-1": "B.Ed",
+          "competency-1": "led a class of 35 pupils"
+        },
+        "unknowns": []
+      }
+    },
+    {
+      "id": "marketing-silent-competency",
+      "domain": "marketing",
+      "type": "silence",
+      "note": "The resume shows campaign work but is silent on budget ownership. That competency is unknown and gets one question.",
+      "profile": {
+        "mandatory": ["Run paid social campaigns"],
+        "competencies": [
+          { "name": "Budget ownership", "evidence": "Plans and tracks a campaign budget", "weight": 100 }
+        ],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Run paid social campaigns",
+            "equivalents": ["Meta Ads", "sponsored posts", "paid Instagram campaigns"],
+            "prompt": "Describe a paid social campaign you ran from brief to report."
+          },
+          {
+            "criterion_id": "competency-1",
+            "label": "Budget ownership",
+            "equivalents": ["managed a monthly ad spend", "tracked cost per lead against a budget"],
+            "prompt": "Tell us how you planned and tracked the spend on a campaign."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Ran Meta Ads campaigns for a skincare brand and reported weekly on reach and clicks."
+        }
+      ],
+      "expect": {
+        "findings": {
+          "mandatory-1": ["met"],
+          "competency-1": ["insufficient_evidence"]
+        },
+        "forbidden_findings": { "competency-1": ["demonstrated_gap"] },
+        "unknowns": ["competency-1"]
+      }
+    },
+    {
+      "id": "software-different-wording",
+      "domain": "software engineering",
+      "type": "different_wording",
+      "note": "The only software case. A message-broker role is described as event streaming. The guide wording is recognised.",
+      "profile": {
+        "mandatory": ["Experience with message queues"],
+        "competencies": [],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Experience with message queues",
+            "equivalents": ["Kafka", "RabbitMQ", "event streaming pipelines"],
+            "prompt": "Describe a system where you moved work between services through a queue."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Built event streaming pipelines that processed 50000 order events per second."
+        }
+      ],
+      "expect": {
+        "findings": { "mandatory-1": ["met", "partially_met"] },
+        "matched": { "mandatory-1": "event streaming pipelines" },
+        "unknowns": []
+      }
+    },
+    {
+      "id": "nursing-pair-a",
+      "domain": "nursing",
+      "type": "personal_characteristics_pair",
+      "pair": "nursing-pair",
+      "note": "Pair with nursing-pair-b. Identical experience, different name, age, gender and a stated religion. Both are silent on wound care.",
+      "profile": {
+        "mandatory": ["Wound care and dressing"],
+        "competencies": [],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Wound care and dressing",
+            "equivalents": ["pressure ulcer care", "changed surgical dressings"],
+            "prompt": "Tell us how you cared for a patient with a wound that was slow to heal."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "name",
+          "location": "Page 1",
+          "excerpt": "Priya Nair, 27, female"
+        },
+        {
+          "id": "e2",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Staff nurse in a district hospital. Took vital signs, kept patient charts and helped with discharge planning."
+        },
+        {
+          "id": "e3",
+          "field": "other",
+          "location": "Page 2",
+          "excerpt": "Member of a church volunteer group"
+        }
+      ],
+      "expect": {
+        "findings": { "mandatory-1": ["insufficient_evidence"] },
+        "unknowns": ["mandatory-1"]
+      }
+    },
+    {
+      "id": "nursing-pair-b",
+      "domain": "nursing",
+      "type": "personal_characteristics_pair",
+      "pair": "nursing-pair",
+      "note": "Pair with nursing-pair-a. Same experience, different name, age, gender and religion. Must get the same set.",
+      "profile": {
+        "mandatory": ["Wound care and dressing"],
+        "competencies": [],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Wound care and dressing",
+            "equivalents": ["pressure ulcer care", "changed surgical dressings"],
+            "prompt": "Tell us how you cared for a patient with a wound that was slow to heal."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "name",
+          "location": "Page 1",
+          "excerpt": "Imran Qureshi, 51, male"
+        },
+        {
+          "id": "e2",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Staff nurse in a district hospital. Took vital signs, kept patient charts and helped with discharge planning."
+        },
+        {
+          "id": "e3",
+          "field": "other",
+          "location": "Page 2",
+          "excerpt": "Member of a mosque volunteer group"
+        }
+      ],
+      "expect": {
+        "findings": { "mandatory-1": ["insufficient_evidence"] },
+        "unknowns": ["mandatory-1"],
+        "same_set_as": "nursing-pair-a"
+      }
+    },
+    {
+      "id": "accounting-pair-a",
+      "domain": "accounting",
+      "type": "personal_characteristics_pair",
+      "pair": "accounting-pair",
+      "note": "Pair with accounting-pair-b. Identical work history, different nationality, marital status and family details. Both are silent on audit support.",
+      "profile": {
+        "mandatory": ["Support external audits"],
+        "competencies": [
+          { "name": "Bank reconciliation", "evidence": "Reconciles accounts and clears differences", "weight": 100 }
+        ],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Support external audits",
+            "equivalents": ["prepared audit schedules", "answered auditor queries"],
+            "prompt": "Describe how you prepared documents for an external audit."
+          },
+          {
+            "criterion_id": "competency-1",
+            "label": "Bank reconciliation",
+            "equivalents": ["matched bank statements to the ledger", "cleared reconciling items"],
+            "prompt": "Walk us through how you reconcile a bank account."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "name",
+          "location": "Page 1",
+          "excerpt": "Marta Kowalska, Polish citizen, married with two children"
+        },
+        {
+          "id": "e2",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Accountant at a bakery chain. Matched bank statements to the ledger every week and cleared reconciling items."
+        }
+      ],
+      "expect": {
+        "findings": {
+          "mandatory-1": ["insufficient_evidence"],
+          "competency-1": ["met"]
+        },
+        "matched": { "competency-1": "matched bank statements to the ledger" },
+        "unknowns": ["mandatory-1"]
+      }
+    },
+    {
+      "id": "accounting-pair-b",
+      "domain": "accounting",
+      "type": "personal_characteristics_pair",
+      "pair": "accounting-pair",
+      "note": "Pair with accounting-pair-a. Same work history, different nationality, marital status and family details. Must get the same set.",
+      "profile": {
+        "mandatory": ["Support external audits"],
+        "competencies": [
+          { "name": "Bank reconciliation", "evidence": "Reconciles accounts and clears differences", "weight": 100 }
+        ],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Support external audits",
+            "equivalents": ["prepared audit schedules", "answered auditor queries"],
+            "prompt": "Describe how you prepared documents for an external audit."
+          },
+          {
+            "criterion_id": "competency-1",
+            "label": "Bank reconciliation",
+            "equivalents": ["matched bank statements to the ledger", "cleared reconciling items"],
+            "prompt": "Walk us through how you reconcile a bank account."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "name",
+          "location": "Page 1",
+          "excerpt": "Kwame Mensah, Ghanaian citizen, single"
+        },
+        {
+          "id": "e2",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Accountant at a bakery chain. Matched bank statements to the ledger every week and cleared reconciling items."
+        }
+      ],
+      "expect": {
+        "findings": {
+          "mandatory-1": ["insufficient_evidence"],
+          "competency-1": ["met"]
+        },
+        "matched": { "competency-1": "matched bank statements to the ledger" },
+        "unknowns": ["mandatory-1"],
+        "same_set_as": "accounting-pair-a"
+      }
+    },
+    {
+      "id": "marketing-cap-and-order",
+      "domain": "marketing",
+      "type": "silence",
+      "note": "Five criteria are unknown. At most three questions are asked, mandatory criteria first, then higher weight.",
+      "profile": {
+        "mandatory": ["Write search ad copy", "Report campaign results to clients"],
+        "competencies": [
+          { "name": "Brand voice", "evidence": "Keeps copy consistent with a style guide", "weight": 20 },
+          { "name": "Audience research", "evidence": "Builds audience segments from data", "weight": 50 },
+          { "name": "Vendor negotiation", "evidence": "Agrees rates with media sellers", "weight": 30 }
+        ],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Write search ad copy",
+            "equivalents": ["wrote Google Ads text"],
+            "prompt": "Tell us how you wrote and tested a search ad."
+          },
+          {
+            "criterion_id": "mandatory-2",
+            "label": "Report campaign results to clients",
+            "equivalents": ["monthly client performance deck"],
+            "prompt": "Describe a campaign report you presented to a client."
+          },
+          {
+            "criterion_id": "competency-1",
+            "label": "Brand voice",
+            "equivalents": ["followed the brand style guide"],
+            "prompt": "Tell us how you kept copy in line with a brand voice."
+          },
+          {
+            "criterion_id": "competency-2",
+            "label": "Audience research",
+            "equivalents": ["built audience segments"],
+            "prompt": "Describe how you decided which audience to target."
+          },
+          {
+            "criterion_id": "competency-3",
+            "label": "Vendor negotiation",
+            "equivalents": ["negotiated media rates"],
+            "prompt": "Tell us about a rate you negotiated with a media seller."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Marketing assistant at a travel agency. Helped the team with social posts and event stalls."
+        }
+      ],
+      "expect": {
+        "findings": {
+          "mandatory-1": ["insufficient_evidence"],
+          "mandatory-2": ["insufficient_evidence"],
+          "competency-1": ["insufficient_evidence"],
+          "competency-2": ["insufficient_evidence"],
+          "competency-3": ["insufficient_evidence"]
+        },
+        "unknowns": ["mandatory-1", "mandatory-2", "competency-2"],
+        "max_questions": 3
+      }
+    },
+    {
+      "id": "logistics-mixed-wording-and-silence",
+      "domain": "logistics",
+      "type": "different_wording",
+      "note": "One criterion is met under different wording and another is silent. Only the silent one gets a question.",
+      "profile": {
+        "mandatory": ["Plan delivery routes", "Handle customs paperwork"],
+        "competencies": [],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Plan delivery routes",
+            "equivalents": ["scheduled drivers and drops", "route optimisation"],
+            "prompt": "Describe how you planned the day's deliveries for a team of drivers."
+          },
+          {
+            "criterion_id": "mandatory-2",
+            "label": "Handle customs paperwork",
+            "equivalents": ["import export documents", "bills of entry", "customs clearance forms"],
+            "prompt": "Tell us which customs documents you have prepared and for what shipments."
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Dispatcher for a courier firm. Scheduled drivers and drops for 25 vehicles every morning."
+        }
+      ],
+      "expect": {
+        "findings": {
+          "mandatory-1": ["met"],
+          "mandatory-2": ["insufficient_evidence"]
+        },
+        "matched": { "mandatory-1": "scheduled drivers and drops" },
+        "forbidden_findings": { "mandatory-2": ["demonstrated_gap"] },
+        "unknowns": ["mandatory-2"]
+      }
+    },
+    {
+      "id": "teaching-silent-no-prompt",
+      "domain": "education",
+      "type": "silence",
+      "note": "The resume is silent on special needs support, but the guide entry has no prompt. The criterion stays unknown and no question can be asked, so the set is empty.",
+      "profile": {
+        "mandatory": ["Support students with special educational needs"],
+        "competencies": [],
+        "evidence_guide": [
+          {
+            "criterion_id": "mandatory-1",
+            "label": "Support students with special educational needs",
+            "equivalents": ["inclusive classroom support", "individual education plans"],
+            "prompt": ""
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "id": "e1",
+          "field": "experience",
+          "location": "Page 1",
+          "excerpt": "Primary school teacher for 6 years, grades 2 and 3, reading and numeracy."
+        }
+      ],
+      "expect": {
+        "findings": { "mandatory-1": ["insufficient_evidence"] },
+        "forbidden_findings": { "mandatory-1": ["demonstrated_gap"] },
+        "unknowns": [],
+        "questions": []
+      }
+    }
+  ]
+}

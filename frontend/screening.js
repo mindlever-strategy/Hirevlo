@@ -188,6 +188,7 @@ function findingRow(finding, criterion, evidence, applicationBase) {
     item.append(source.document_id
       ? node("a", source.location, { href: "/api" + applicationBase + "/documents/" + source.document_id })
       : node("span", source.location, { class: "muted" }), quote);
+    if (finding.matched) item.append(node("small", "Matched wording: " + finding.matched, { class: "muted" }));
   }
   return item;
 }

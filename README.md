@@ -17,6 +17,8 @@ After the recruiter approves an initial shortlist decision, open **Audio assessm
 
 The candidate portal guides applicants through the microphone check, recording consent, each question, recording and playback, saving answers, review, and submission. Answers are saved to the backend after each question, so candidates can resume using the same link. Each response can be up to three minutes and 20 MiB. The candidate can replace a recording before final submission. Submitted recordings become available in the staff assessment workspace for authorized reviewers.
 
+When the opening's job profile has an **evidence guide** and the `clarification` agent is on, a shortlisted candidate whose resume left a mandatory or competency criterion unknown may get up to three follow-up questions after the core questions, in the same session. The hiring manager approves the question wording with the job profile, and the recruiter confirms or removes questions for each candidate in **Approvals** before the link can be issued. Follow-up answers are shown to reviewers in a separate section. They do not change the averaged score, the Finalists tab or any decision. A candidate with no unknowns gets the same round as before. See [docs/agents.md](docs/agents.md).
+
 Audio recording and submission use local SQLite storage and opening-scoped access controls. Deployment requires HTTPS for candidates accessing the microphone remotely. Submitted answers enter a durable transcription and evaluation queue. The staging configuration uses Amazon Transcribe for speech-to-text and Amazon Nova 2 Lite for rubric-based assessment. Reviewers can inspect each transcript, cited answer evidence and question score. The Finalists tab averages the approved question scores equally, recommends up to three candidates, and requires a hiring manager to approve the interview shortlist with a reason. The CEO interview tab displays those approved finalists. Calendar integration remains pending.
 
 For AWS transcription, configure `INTERVIEW_ASSESSMENT_TRANSCRIBER=aws`, `INTERVIEW_ASSESSMENT_TRANSCRIBE_BUCKET`, `INTERVIEW_ASSESSMENT_TRANSCRIBE_REGION`, `INTERVIEW_ASSESSMENT_LANGUAGE` and `INTERVIEW_ASSESSMENT_MODEL_ID=us.amazon.nova-2-lite-v1:0` with the authorized AWS credential chain. The private, encrypted temporary bucket is defined in `staging/assessment-transcribe-stack.yaml`. Provider audio, transcripts and jobs are cleaned up after transcription. The application tracks cleanup and removes stored assessment data during candidate erasure.
@@ -142,6 +144,8 @@ Agents can prepare each step of the hiring flow and put it in **Approvals**, whe
 python -m interview_mvp pause-agents --reason "Checking a wrong suggestion"
 python -m interview_mvp resume-agents --reason "Checked"
 ```
+
+The evidence guide and follow-up questions have a billed eval of their own, run only with the owner's approval: `python -m interview_mvp.evals.guide --model MODEL_ID --runs 3 --max-usd 0.25`.
 
 Model cost estimates use the optional `INTERVIEW_MODEL_PRICING_JSON` setting. Supply the agreed per-million input and output token rates keyed by model ID. Usage and prices are displayed when available. For example, the configuration shape is `{"model-id":{"input_per_million_usd":0,"output_per_million_usd":0}}`, using the actual agreed rates in place of the example values.
 

@@ -106,6 +106,29 @@ def test_audio_evaluation_rejects_evidence_not_in_transcript():
         validate_evaluation(fabricated, "The candidate did not say that.")
 
 
+def test_follow_up_quote_must_come_from_the_transcript():
+    from interview_mvp.assessment_ai import FollowUpEvaluation, checked_follow_up
+    transcript = "I ran the front desk for three years."
+    assert checked_follow_up(FollowUpEvaluation(outcome="shown", quote="ran the  FRONT desk", rationale="Direct."), transcript) == (
+        "shown", "ran the  FRONT desk", "Direct.")
+    outcome, quote, _ = checked_follow_up(FollowUpEvaluation(outcome="shown", quote="managed a team", rationale="Invented."), transcript)
+    assert (outcome, quote) == ("unclear", None)
+
+
+def test_follow_up_request_has_only_question_rubric_and_transcript():
+    from interview_mvp.assessment_ai import bedrock_follow_up
+    seen = {}
+
+    def converse(**request):
+        seen.update(request)
+        text = '{"outcome": "shown", "quote": "front desk", "rationale": "Stated."}'
+        return {"stopReason": "end_turn", "output": {"message": {"content": [{"text": text}]}}, "usage": {"inputTokens": 1, "outputTokens": 1}}
+    found = bedrock_follow_up(converse, "model-x", "Which tasks?", "Customer handling", "I ran the front desk.")
+    assert (found.outcome, found.quote, found.model_id) == ("shown", "front desk", "model-x")
+    import json
+    assert set(json.loads(seen["messages"][0]["content"][0]["text"])) == {"question", "rubric", "transcript"}
+
+
 def test_hosted_whisper_uses_named_model_and_quality_diagnostics():
     def create(**kwargs):
         assert kwargs["model"] == "whisper-1"

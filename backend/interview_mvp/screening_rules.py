@@ -39,6 +39,7 @@ class Criterion(ScreeningPart):
     label: str
     expected_evidence: str = ""
     weight: int = 0
+    equivalents: list[str] = Field(default_factory=list)
 
 
 class ScreeningEvidence(ScreeningPart):
@@ -54,6 +55,7 @@ class Finding(ScreeningPart):
     outcome: OUTCOME
     evidence_ids: list[str] = Field(default_factory=list, max_length=8)
     rationale: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+    matched: str | None = None          # the label or equivalent wording that was matched
 
 
 class FindingSet(ScreeningPart):
@@ -91,11 +93,17 @@ def screening_criteria(profile: JobProfile):
         for kind in ("mandatory", "preferred")
         for index, label in enumerate(getattr(profile, kind), 1)
     ]
-    return qualifications + [
+    criteria = qualifications + [
         Criterion(id=f"competency-{index}", kind="competency", label=competency.name,
                   expected_evidence=competency.evidence, weight=competency.weight)
         for index, competency in enumerate(profile.competencies, 1)
     ]
+    guide = {entry.criterion_id: entry for entry in getattr(profile, "evidence_guide", [])}
+    for criterion in criteria:
+        entry = guide.get(criterion.id)
+        if entry and entry.label == criterion.label:
+            criterion.equivalents = list(entry.equivalents)
+    return criteria
 
 
 def sanitized(text, profile):
@@ -190,13 +198,20 @@ def local_evaluate(criteria, evidence):
         relevant = []
         gaps = []
         anchors = tokens(criterion.label)
+        # Each approved equivalent phrase is one more way to recognise the criterion. Only the label decides a gap.
+        phrases = [(anchors, None)] + [(tokens(item), item) for item in criterion.equivalents]
         expected = tokens(criterion.expected_evidence)
+        matched = None
         for reference in evidence:
             words = tokens(reference.excerpt)
             if explicit_gap(criterion, reference.excerpt):
                 gaps.append(reference)
-            elif anchors and anchors <= words:
+                continue
+            hit = next((phrase for phrase in phrases if phrase[0] and phrase[0] <= words), None)
+            if hit is not None:
                 relevant.append((reference, bool(expected and expected <= words)))
+                if hit[1] is not None and matched is None and not (anchors and anchors <= words):
+                    matched = hit[1]
         quantitative = bool(re.search(r"\b\d+\s*(?:years?|months?)\b", criterion.label, re.I))
         complete = [reference for reference, demonstrates_expected in relevant
                     if not quantitative and (criterion.kind != "competency" or demonstrates_expected)]
@@ -216,7 +231,8 @@ def local_evaluate(criteria, evidence):
             outcome, refs = "insufficient_evidence", []
             rationale = "The verified profile contains no usable evidence for this criterion."
         findings.append(Finding(criterion_id=criterion.id, outcome=outcome,
-                                evidence_ids=[item.id for item in refs[:3]], rationale=rationale))
+                                evidence_ids=[item.id for item in refs[:3]], rationale=rationale,
+                                matched=matched if outcome in ("met", "partially_met") else None))
     return Evaluation(FindingSet(findings=findings), "local")
 
 
@@ -272,6 +288,10 @@ def scored_result(criteria, evidence, evaluation, policy, *, approved_policy):
             raise ScreeningFailure("A screening finding is missing its evidence reference. Retry or review the resume.")
         if finding.outcome == "demonstrated_gap" and not any(explicit_gap(criterion, sources[ref].excerpt) for ref in refs):
             raise ScreeningFailure("A demonstrated gap lacked explicit supporting evidence. Retry or review the resume.")
+        if finding.matched is not None:
+            known = {criterion.label.casefold(), *(item.casefold() for item in criterion.equivalents)}
+            if finding.matched.casefold() not in known:
+                raise ScreeningFailure("A screening finding named a wording that is not in the job criteria. Retry or review the resume.")
         provided[criterion.id] = finding
     if set(provided) != set(indexed):
         raise ScreeningFailure("Screening did not return all criteria. Retry or review the resume.")

@@ -58,6 +58,9 @@ const questionAt = index => session.questions[index];
 const started = index => questionAt(index).started_epoch != null;
 const timeOver = index => timed() && started(index) && now() > questionAt(index).deadline_epoch;
 const finished = index => !!savedAnswer(index) || timeOver(index);
+// Follow-up questions come after the core ones and may be skipped. Only core questions gate submission.
+const followUp = index => questionAt(index)?.kind === "followup";
+const coreFinished = () => session.questions.every((_, index) => followUp(index) || finished(index));
 
 function durationLabel(ms) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -171,11 +174,15 @@ async function checkDevices() {
   });
 }
 
+// Requirement 11.1: every consent step says follow-up questions may be included, whether or not this session has any.
+const followUpNote = () =>
+  [element("p", "After the main questions, you may also be asked a few follow-up questions about your application. They are optional and you can skip them.", { class: "portal-note" })];
+
 function welcome() {
   const card = element("section", null, { class: "portal-card" });
   if (writtenMode()) {
     card.append(cardHeading("Written assessment", "Welcome, " + session.candidate_name, "Answer the same assessment questions in writing. The recruiting team will review your answers using the published rubric."));
-    card.append(button("Begin written assessment", () => act(async () => {
+    card.append(...followUpNote(), button("Begin written assessment", () => act(async () => {
       setSession(await request("/consent", { method: "POST", body: { accepted: true } })); route();
     }), true, busy));
     return card;
@@ -223,6 +230,7 @@ function welcome() {
     photoConsent, value => { photoConsent = value; }));
   const actions = element("div", null, { class: "portal-actions" });
   actions.append(element("small", "Saved answers can be resumed using your assessment link."), start);
+  checklist.append(...followUpNote());
   card.append(checklist, actions);
   ready();
   return card;
@@ -433,8 +441,9 @@ function question() {
   if (writtenMode()) {
     const area = element("textarea", null, { rows: "8", maxlength: "8000", "aria-label": "Your written response" });
     area.value = savedAnswer(questionIndex)?.response || "";
-    card.append(cardHeading("Question " + (questionIndex + 1) + " of " + session.questions.length, questionAt(questionIndex).text, "Your response will be reviewed by a person."), area,
+    card.append(cardHeading((followUp(questionIndex) ? "Follow-up question " : "Question ") + (questionIndex + 1) + " of " + session.questions.length, questionAt(questionIndex).text, followUp(questionIndex) ? "A follow-up about your application. You can skip it." : "Your response will be reviewed by a person."), area,
       button("Previous", () => { questionIndex--; render(); }, false, questionIndex === 0 || busy),
+      ...(followUp(questionIndex) ? [button("Skip follow-up questions", () => { screen = "review"; render(); }, false, busy)] : []),
       button("Save and continue", () => act(async () => {
         setSession(await request("/answers/" + questionIndex + "/text", { method: "PUT", body: { response: area.value } })); advance();
       }), true, busy));
@@ -453,13 +462,14 @@ function question() {
     prompt.append(element("span", "READY WHEN YOU ARE", { class: "portal-kicker" }), element("h1", "Question " + (questionIndex + 1)),
       element("p", "When you press Show question, it appears and you get " + session.prep_seconds + " seconds to think. Recording then starts by itself. Stay on this page until your answer is saved."));
     const skip = session.questions.some((_, index) => index !== questionIndex && !finished(index));
-    actions.append(previous, ...(skip ? [button("Skip for now", advance, false, busy)] : []), button(busy ? "Please wait…" : "Show question →", revealQuestion, true, busy));
+    actions.append(previous, ...(skip ? [button("Skip for now", advance, false, busy)] : []),
+      ...(followUp(questionIndex) ? [button("Skip follow-up questions", () => { screen = "review"; render(); }, false, busy)] : []), button(busy ? "Please wait…" : "Show question →", revealQuestion, true, busy));
     card.append(progress, prompt, actions);
     return card;
   }
   const question = questionAt(questionIndex);
   const prompt = element("div", null, { class: "portal-prompt" });
-  prompt.append(element("span", "YOUR QUESTION", { class: "portal-kicker" }), element("h1", question.text));
+  prompt.append(element("span", followUp(questionIndex) ? "FOLLOW-UP ABOUT YOUR APPLICATION (OPTIONAL)" : "YOUR QUESTION", { class: "portal-kicker" }), element("h1", question.text));
   const over = timeOver(questionIndex);
   const preparing = timed() && !saved && !pending && !recording && now() < question.started_epoch + session.prep_seconds;
   if (timed() && !over) {
@@ -489,6 +499,7 @@ function question() {
     else if (!recording && saved) recordingPanel.append(savedAudio(questionIndex), element("span", "Saved", { class: "badge badge-success" }));
   }
   const last = session.questions.every((_, index) => index === questionIndex || finished(index));
+  if (followUp(questionIndex) && !recording && !pending) actions.append(button("Skip follow-up questions", () => { screen = "review"; render(); }, false, busy));
   const next = button(busy ? "Saving…" : pending ? "Save answer & continue →" : last ? "Review answers →" : "Next question →",
     pending ? saveAndContinue : advance, true, !!recording || busy || (!pending && !saved && !over && !(timed() && !last)));
   actions.append(previous, next);
@@ -503,11 +514,14 @@ function reviewAnswers() {
   card.append(cardHeading("Almost finished", "Review your answers", writtenMode() ? "Review your written responses before submitting." : "Listen to each recording and make any changes before submitting your assessment."));
   const list = element("div", null, { class: "portal-review-list" });
   session.questions.forEach((prompt, index) => {
+    if (followUp(index) && !followUp(index - 1)) list.append(element("h2", "Follow-up questions about your application. You may skip these.", { class: "portal-review-subheading" }));
     const row = element("div", null, { class: "portal-review-answer" });
     const saved = savedAnswer(index);
     const heading = element("div", null, { class: "portal-review-heading" });
     const status = saved ? writtenMode() ? "Saved" : "Saved · " + durationLabel(saved.duration_ms) : timeOver(index) ? "Time ran out" : "Missing answer";
-    heading.append(element("strong", "Question " + (index + 1)), element("span", status, { class: "badge " + (saved ? "badge-success" : "badge-attention") }));
+    const skipped = followUp(index) && !saved && !timeOver(index);
+    heading.append(element("strong", (followUp(index) ? "Follow-up question " : "Question ") + (index + 1)),
+      element("span", skipped ? "Skipped" : status, { class: "badge " + (saved || skipped ? "badge-success" : "badge-attention") }));
     row.append(heading, element("p", prompt.text || "Not opened yet"));
     if (saved) row.append(writtenMode() ? element("p", saved.response) : savedAudio(index));
     if (!timeOver(index)) row.append(button(saved ? "Edit answer" : "Answer now", () => { questionIndex = index; screen = "question"; render(); }, false, busy));
@@ -519,7 +533,7 @@ function reviewAnswers() {
       setSession(await request("/submit", { method: "POST" }));
       stopCamera();
       screen = "complete";
-    }), true, busy || !session.questions.every((_, index) => finished(index))));
+    }), true, busy || !coreFinished()));
   card.append(list, actions);
   return card;
 }

@@ -53,7 +53,9 @@ def model_evaluator(converse, model_id):
             "For demonstrated_gap, require an explicit statement that the qualification is absent. "
             "Silence and uncertainty are insufficient evidence. Cite only supplied evidence IDs, at most three per "
             "finding, choosing the most direct. Every outcome other than insufficient_evidence needs at least one. "
-            "Return one finding per criterion. Do not score or recommend a disposition."
+            "A criterion may list equivalents: other wordings, titles or activities that also show it. Treat them as evidence of the criterion, "
+            "and when you rely on one (or on the criterion label itself), set matched to that exact wording; otherwise leave matched null. "
+            "Never treat silence as a gap because of equivalents. Return one finding per criterion. Do not score or recommend a disposition."
         )
         try:
             response = observed_converse(converse,

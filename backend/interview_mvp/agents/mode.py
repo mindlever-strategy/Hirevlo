@@ -101,8 +101,9 @@ AGENTS = {
     "answer_review": "Answer evaluation",
     "scheduling": "Scheduling",
     "decision_brief": "Decision brief",
+    "clarification": "Clarification questions",
 }
-NO_MODEL = {"scheduling"}         # rules only
+NO_MODEL = {"scheduling", "clarification"}         # rules only
 SWITCHES = ("off", "shadow", "propose")
 
 

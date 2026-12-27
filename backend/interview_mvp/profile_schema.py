@@ -19,6 +19,13 @@ QUESTIONS = {
     "experience": "What relevant experience or equivalent evidence would satisfy this role?",
     "availability": "What start date, working hours, or availability constraints apply?",
 }
+PROTECTED = (r"\b(?:age|aged|gender|male|female|married|marital|children|pregnan\w*|religio\w*|caste|nationality|disabilit\w*|"
+             r"date of birth|sexual orientation|ethnicity|race(?! condition))\b")
+
+
+# Health is protected in candidate-facing prompts only. Job text may legitimately name a field such as "health care",
+# so the shared PROTECTED pattern (also used on requirements and generated content) is left unchanged.
+PROTECTED_IN_PROMPTS = PROTECTED + r"|\bhealth\b"
 
 
 class ProfilePart(BaseModel):
@@ -43,6 +50,13 @@ class ScreeningPolicy(ProfilePart):
     reject_on_mandatory_gap: bool = True
 
 
+class GuideEntry(ProfilePart):
+    criterion_id: Line
+    label: Line
+    equivalents: list[Line] = Field(default_factory=list, max_length=12)
+    prompt: Line = ""
+
+
 class JobProfile(ProfilePart):
     role_summary: Paragraph = ""
     responsibilities: list[Line] = Field(default_factory=list, max_length=30)
@@ -53,6 +67,7 @@ class JobProfile(ProfilePart):
     availability: Paragraph = ""
     clarifications: list[Clarification] = Field(default_factory=list, max_length=30)
     screening_policy: ScreeningPolicy = Field(default_factory=ScreeningPolicy)
+    evidence_guide: list[GuideEntry] = Field(default_factory=list, max_length=60)
 
 
 def normalized(value: str) -> str:
@@ -96,6 +111,44 @@ def ambiguity_questions(profile: JobProfile) -> list[Clarification]:
     return questions
 
 
+def prompt_problems(prompt: str) -> list[str]:
+    prompt = prompt.strip()
+    if not prompt:
+        return []
+    problems = []
+    if prompt.count("?") != 1 or not prompt.endswith("?"):
+        problems.append("Write the prompt as exactly one question ending with a question mark.")
+    if len(prompt) > 300:
+        problems.append("Keep the prompt to 300 characters or fewer.")
+    found = re.search(PROTECTED_IN_PROMPTS, prompt, re.I)
+    if found:
+        problems.append(f"Remove the personal characteristic “{found.group()}” from the prompt.")
+    return problems
+
+
+def guide_criteria(profile: JobProfile) -> dict[str, str]:
+    criteria = {f"mandatory-{index}": label for index, label in enumerate(profile.mandatory, 1)}
+    criteria.update({f"competency-{index}": item.name for index, item in enumerate(profile.competencies, 1)})
+    return criteria
+
+
+def guide_issues(profile: JobProfile) -> list[str]:
+    criteria = guide_criteria(profile)
+    issues, seen = [], set()
+    for entry in profile.evidence_guide:
+        name = entry.label[:80] or entry.criterion_id
+        if entry.criterion_id not in criteria:
+            issues.append(f"Evidence guide entry “{name}” does not match a mandatory qualification or competency.")
+            continue
+        if entry.label != criteria[entry.criterion_id]:
+            issues.append(f"Evidence guide entry “{name}” no longer matches its criterion “{criteria[entry.criterion_id][:80]}”.")
+        if entry.criterion_id in seen:
+            issues.append(f"Evidence guide has more than one entry for “{name}”.")
+        seen.add(entry.criterion_id)
+        issues.extend(f"Evidence guide entry “{name}”: {problem}" for problem in prompt_problems(entry.prompt))
+    return issues
+
+
 def approval_issues(profile: JobProfile) -> list[str]:
     issues = []
     for field, label in (("role_summary", "role summary"), ("experience", "experience requirements"),
@@ -127,6 +180,7 @@ def approval_issues(profile: JobProfile) -> list[str]:
     if any(item.field in {"experience", "availability"} and getattr(profile, item.field)
            for item in ambiguity_questions(profile)):
         issues.append("Replace vague experience or availability language with the agreed requirement.")
+    issues.extend(guide_issues(profile))
     return issues
 
 

@@ -248,7 +248,7 @@ function audioAssessmentView(opening, criteria, state, base, comparison) {
     const row = node("div", null, { class: "assessment-participant" });
     const current = participant.session;
     const result = current ? analysed.get(current.id) : null;
-    const label = current?.submitted_at ? result?.score != null ? "Scored " + result.score : result?.answers.some(answer => ["failed", "completed"].includes(answer.status) && (answer.requires_review || answer.status === "failed") && answer.reviewed_score == null) ? "Needs review" : comparison.processing_enabled ? "Submitted · analysing" : "Submitted" : current?.consent_at ? current.answers.length + "/" + current.questions.length + " saved" : current ? "Link issued" : "Awaiting invitation";
+    const label = current?.submitted_at ? result?.score != null ? "Scored " + result.score : result?.answers.some(answer => ["failed", "completed"].includes(answer.status) && (answer.requires_review || answer.status === "failed") && answer.reviewed_score == null) ? "Needs review" : comparison.processing_enabled ? "Submitted · analysing" : "Submitted" : current?.consent_at ? current.answers.filter(answer => answer.question_index < current.questions.filter(item => item.kind !== "followup").length).length + "/" + current.questions.filter(item => item.kind !== "followup").length + " saved" : current ? "Link issued" : "Awaiting invitation";
     const head = node("div", null, { class: "review-row" });
     head.append(avatar(participant.name), node("strong", participant.name, { class: "row-copy" }), pill(label, current?.submitted_at ? "success" : "neutral"));
     if (current && current.identity_mode !== "link") head.append(pill(IDENTITY_LABELS[current.identity_mode] + (current.lowered ? " · lowered" : ""), "neutral"));
@@ -278,6 +278,11 @@ function audioAssessmentView(opening, criteria, state, base, comparison) {
     }
     if (current?.response_mode === "text") row.append(pill("Written alternative approved", "neutral"));
     if (current && !current.submitted_at) row.append(taskHelp(opening, base, participant, current, "assessment", { questions: current.questions.length, manager }) || "");
+    const followUps = participant.follow_ups;
+    if (followUps && !current) {
+      if (followUps.status === "pending") row.append(node("small", "Follow-up questions are waiting for approval in Approvals. The link can be issued after that.", { class: "muted" }));
+      else if (followUps.status === "failed") row.append(node("small", "Follow-up questions could not be prepared (" + followUps.reason + "). The link will have core questions only.", { class: "muted" }));
+    }
     if (recruiter && canDraft && state.published && participant.invitable && state.round && !(sameVersion && current.submitted_at)) {
       row.append(invitationControl(opening, base, participant.application_id, state.round.id));
     }
@@ -300,6 +305,32 @@ function audioAssessmentView(opening, criteria, state, base, comparison) {
     node("p", "Audio responses are available to authorized staff after submission.", { class: "muted" }));
   const codeEmail = codeEmailPanel(opening, state, base, recruiter);
   return [columnLayout([panel], [workflow, ...(codeEmail ? [codeEmail] : []), candidates])];
+}
+
+// Follow-up answers answer questions that resume screening left unknown. They are shown apart from the core
+// questions and never affect the score or ranking.
+function followUpSection(candidate) {
+  const details = node("details", null, { class: "follow-up-answers" });
+  details.append(node("summary", "Follow-up answers (" + candidate.follow_ups.length + ") · not part of the score"));
+  const outcomes = { shown: "Shown", partly_shown: "Partly shown", not_shown: "Not shown", unclear: "Unclear" };
+  for (const followUp of candidate.follow_ups) {
+    const item = node("div", null, { class: "answer-evidence" });
+    const heading = node("div", null, { class: "thread-message-header" });
+    heading.append(node("strong", followUp.label || followUp.criterion_id || "Follow-up"),
+      pill(followUp.unanswered ? "Not answered" : followUp.outcome ? outcomes[followUp.outcome] || pretty(followUp.outcome) : "No finding yet",
+        followUp.outcome === "shown" ? "success" : "attention"));
+    item.append(heading, node("small", "Earlier unknown · resume screening found no usable evidence for this criterion."), node("p", followUp.prompt || ""));
+    if (!followUp.unanswered) {
+      item.append(node("h3", "Transcript"), node("p", followUp.transcript || "No reliable speech was transcribed.", { class: "assessment-transcript" }));
+    }
+    if (followUp.outcome) {
+      item.append(node("h3", "Finding"));
+      if (followUp.rationale) item.append(node("p", followUp.rationale));
+      if (followUp.quote) item.append(node("blockquote", followUp.quote));
+    }
+    details.append(item);
+  }
+  return details;
 }
 
 function finalistsView(opening, shortlisted, comparison, base, next = null) {
@@ -398,6 +429,7 @@ function finalistsView(opening, shortlisted, comparison, base, next = null) {
       details.append(node("summary", "Review audio, transcripts and rubric evidence"), ...candidate.answers.map(answer => answerEvidence(candidate, answer)));
       item.append(details);
     }
+    if (candidate.follow_ups?.length) item.append(followUpSection(candidate));
     rows.append(item);
   }
   if (!candidates.length) rows.append(node("p", "Publish an assessment and create candidate links to start comparing responses.", { class: "empty-state" }));

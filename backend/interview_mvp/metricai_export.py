@@ -31,7 +31,7 @@ SKIPPED, REJECTED = "skipped", "rejected"
 # The stage a call was recorded under -> the agent's name on the MetricAI dashboard. Anything else is reported as "other".
 AGENTS = {
     "job_draft": "job-setup", "job_setup": "job-setup", "parse_resume": "resume-reader", "screen_candidate": "screening", "agent_run": "screening-agent",
-    "assessment_evaluation": "answer-evaluation", "resume_check": "resume-check", "reply": "communication",
+    "assessment_evaluation": "answer-evaluation", "clarification_evaluation": "answer-evaluation", "resume_check": "resume-check", "reply": "communication",
     "assessment_design": "assessment-design", "answer_review": "answer-review", "decision_brief": "decision-brief",
 }
 

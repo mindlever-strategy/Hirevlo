@@ -6,13 +6,14 @@ approves, keeps the draft to edit, or discards it. A draft a person has edited i
 """
 
 import json
-from typing import Annotated, Literal
+import re
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from ..plans import TEMPLATES, _later_round_activity, plan_rounds
-from ..profile_schema import (Clarification, Competency, JobProfile, Line, Paragraph, approval_issues, clarification_key, merged_questions,
-                              normalized, profile_from_record)
+from ..profile_schema import (PROTECTED, Clarification, Competency, GuideEntry, JobProfile, Line, Paragraph, approval_issues, clarification_key,
+                              guide_criteria, guide_issues, merged_questions, normalized, profile_from_record)
 from .drafting import draft_until_clean
 
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
@@ -23,14 +24,18 @@ SYSTEM = (
     "do not call required under preferred. Never ask for age, gender, religion, caste, marital status, health, nationality or a particular school. "
     "Give each competency an observable kind of evidence a reviewer can look for in a resume, and whole-number weights that total 100. "
     "Answer every open question with a short, concrete answer. "
+    "Also write an evidence_guide with one entry for each mandatory qualification and each competency, numbered in list order as mandatory-1, "
+    "mandatory-2, ... and competency-1, competency-2, ... Copy the criterion's text exactly into label. In equivalents, list up to 8 other ways a "
+    "resume for this role's own field might show the same thing, using words from this job's notes and draft and the terms people in that field "
+    "use; do not borrow terms from other fields. In prompt, write one short factual question (a single sentence ending with a question mark, at most "
+    "300 characters) that asks a candidate to describe their own work for that criterion. It must not ask about any personal characteristic. "
+    "Leave equivalents empty and prompt empty when you cannot write them from the job's own text. "
     "Also choose the plan_template that fits the role: " + "; ".join(
         f"{key} = {name}: " + ", ".join(round_.name for round_ in rounds) for key, (name, rounds) in TEMPLATES.items()) + ". "
     'Return exactly one JSON object: {"role_summary": "", "responsibilities": [""], "mandatory": [""], "preferred": [""], '
     '"competencies": [{"name": "", "evidence": "", "weight": 0}], "experience": "", "availability": "", '
-    '"answers": [{"field": "", "question": "", "answer": ""}], "assumptions": [""], "plan_template": "", "plan_reason": ""}'
+    '"answers": [{"field": "", "question": "", "answer": ""}], "evidence_guide": [{"criterion_id": "", "label": "", "equivalents": [""], "prompt": ""}], "assumptions": [""], "plan_template": "", "plan_reason": ""}'
 )
-PROTECTED = (r"\b(?:age|aged|gender|male|female|married|marital|children|pregnan\w*|religio\w*|caste|nationality|disabilit\w*|"
-             r"date of birth|sexual orientation|ethnicity|race(?! condition))\b")
 
 
 class JobSetup(BaseModel):
@@ -43,9 +48,40 @@ class JobSetup(BaseModel):
     experience: Paragraph
     availability: Paragraph
     answers: list[Clarification] = Field(default_factory=list, max_length=30)
+    # Entries are checked one by one in filtered_guide, so one bad entry cannot reject the whole draft.
+    evidence_guide: list[Any] = Field(default_factory=list, max_length=60)
     assumptions: list[Note] = Field(default_factory=list, max_length=20)
     plan_template: Literal[tuple(TEMPLATES)]
     plan_reason: Note
+
+
+def filtered_guide(setup):
+    """The guide entries that pass `guide_issues`, and a note for each criterion whose entry was dropped."""
+    base = JobProfile(mandatory=setup.mandatory, competencies=setup.competencies)
+    criteria = guide_criteria(base)
+    kept, notes, seen = [], [], set()
+    for raw in setup.evidence_guide:
+        entry = None
+        try:
+            entry = GuideEntry.model_validate(raw)
+        except ValidationError:
+            pass
+        name = entry.label if entry else str(raw.get("label", "")) if isinstance(raw, dict) else ""
+        criterion_id = entry.criterion_id if entry else ""
+        label = criteria.get(criterion_id)
+        if entry and label is not None and normalized(entry.label) == normalized(label) and entry.label != label:
+            entry = entry.model_copy(update={"label": label})
+        valid = (entry is not None and label is not None and criterion_id not in seen
+                 and not guide_issues(base.model_copy(update={"evidence_guide": [entry]}))
+                 and not any(re.search(PROTECTED, item, re.I) for item in entry.equivalents))
+        if valid:
+            seen.add(criterion_id)
+            kept.append(entry)
+        elif label is not None and criterion_id not in seen:
+            notes.append(f"Evidence guide for {label[:300]} left empty: the drafted entry was not usable.")
+        elif label is None and name:
+            notes.append(f"Evidence guide entry {name[:300]} left out: it does not match a mandatory qualification or competency.")
+    return kept, notes
 
 
 def completed_profile(before, setup):
@@ -54,7 +90,8 @@ def completed_profile(before, setup):
     questions = [item if item.answer else item.model_copy(update={"answer": answers.get(clarification_key(item), "")})
                  for item in before.clarifications]
     return JobProfile(**setup.model_dump(include={"role_summary", "responsibilities", "mandatory", "preferred", "experience", "availability"}),
-                      competencies=setup.competencies, clarifications=merged_questions([], questions), screening_policy=before.screening_policy)
+                      competencies=setup.competencies, clarifications=merged_questions([], questions), screening_policy=before.screening_policy,
+                      evidence_guide=filtered_guide(setup)[0])
 
 
 def setup_problems(before, setup):
@@ -92,13 +129,14 @@ def run_job_setup(database, run, converse, model_id):
     if setup is None or problems:
         return []
     profile = completed_profile(before, setup)
+    assumptions = [*setup.assumptions, *filtered_guide(setup)[1]][:20]
     drafts = [{
         "action": "job.criteria", "dedupe_key": f"criteria:{criteria_id}:{row['edit_version']}",
         "summary": f"Role criteria for {opening['title']}",
         "payload": {"criteria_id": criteria_id, "edit_version": row["edit_version"], "profile": profile.model_dump()},
         "evidence": [{"label": "Assumed, not in your notes", "kind": "assumption", "outcome": "check", "rationale": note, "excerpts": []}
-                     for note in setup.assumptions],
-        "flags": ["needs_attention"] if setup.assumptions else []}]
+                     for note in assumptions],
+        "flags": ["needs_attention"] if assumptions else []}]
     kinds = [round_.kind for round_ in TEMPLATES[setup.plan_template][1]]
     if can_plan and kinds != current:
         drafts.append({

@@ -13,7 +13,7 @@ import os
 import time
 
 from ..candidate_email import CandidateEmail, template_content
-from ..database import WorkflowError
+from ..database import WorkflowError, encode, identifier, timestamp
 from ..email_records import decision_for, decision_is_current
 from ..identity import CODE_BODY, CODE_SUBJECT, template_approved
 from ..invitations import KINDS, invitation_is_current, invitation_preview
@@ -127,9 +127,12 @@ def plan_screening(database, opening_id, shadow):
 
 # ---- communication ---------------------------------------------------------------------------------------------------------
 
-def _round_ready(connection, opening, round_):
+def _round_ready(connection, opening, round_, application=None):
     """Is there something behind the link yet? An invitation to an unpublished round would be refused anyway."""
     if round_["kind"] == "async_voice":
+        from ..assessment import clarifications_pending
+        if application is not None and clarifications_pending(connection, application["id"]):
+            return False        # follow-up questions are waiting for approval; issuing now would be refused
         return latest_voice_version(connection, opening, round_["id"], published=True) is not None
     if round_["kind"] == "live_interview":
         from ..interviewers import slot_bookable
@@ -181,7 +184,7 @@ def plan_communication(database, opening_id, shadow):
             where = progress(connection, opening, application, rounds, members)
             round_ = by_id.get(where["current_round_id"])
             if round_ is None or round_["kind"] not in KINDS or not is_current(where, round_["id"]) \
-                    or shortlist_decision(connection, opening, application) is None or not _round_ready(connection, opening, round_):
+                    or shortlist_decision(connection, opening, application) is None or not _round_ready(connection, opening, round_, application):
                 continue
             if _needs_code(connection, opening, round_):
                 drafts.append({"action": "email.code_template", "dedupe_key": f"code-email:{opening_id}",
@@ -304,6 +307,75 @@ def plan_assessment_design(database, opening_id, shadow):
                    for round_ in active_rounds(connection, opening) if needs_content(connection, opening, round_))
 
 
+def plan_clarifications(database, opening_id, shadow):
+    """After a shortlist decision, propose up to three approved guide prompts for criteria screening left unknown.
+
+    Rules only, no model. Nothing is proposed when the selection is empty, so a candidate with no unknowns is untouched."""
+    from ..clarifications import select, unknowns
+    from ..profile_schema import profile_from_record
+    drafts, failures = [], []
+    with database.connect() as connection:
+        opening = _opening(connection, opening_id)
+        if opening is None or opening["active_criteria_id"] is None or not opening["active_plan_id"]:
+            return 0
+        criteria = connection.execute("SELECT content FROM criteria_versions WHERE id = ?", (opening["active_criteria_id"],)).fetchone()
+        profile = profile_from_record(criteria["content"])[0] if criteria else None
+        if profile is None or not profile.evidence_guide:
+            return 0
+        round_ = next((row for row in active_rounds(connection, opening) if row["kind"] == "async_voice"), None)
+        version = latest_voice_version(connection, opening, round_["id"], published=True) if round_ else None
+        if version is None:
+            return 0
+        core_count = len(json.loads(version["questions"]))
+        for application in _applications(connection, opening_id):
+            decision = shortlist_decision(connection, opening, application)
+            result = latest_result(connection, application["id"]) if decision else None
+            if result is None or result["id"] != decision["screening_result_id"] or session_for_round(connection, application["id"], round_):
+                continue
+            try:
+                content = json.loads(result["result"])
+                selection = select(unknowns(content, profile), profile, result["id"], core_count)
+            except Exception as error:
+                # Keep the other candidates going, and leave a record the journey screen can show (clarification_state reads it).
+                logger.exception("The clarification agent could not prepare follow-up questions")
+                failures.append((application["id"], f"clarify-failed:{application['id']}:{decision['id']}:{result['id']}", type(error).__name__))
+                continue
+            if not selection.questions:
+                continue
+            excerpts = {item["id"]: item for item in content.get("evidence", [])}
+            cited = {item["criterion_id"]: item.get("evidence_ids", []) for item in content.get("findings", [])}
+            evidence = [{"label": question.label, "kind": question.criterion_id.rsplit("-", 1)[0],
+                         "outcome": "insufficient_evidence", "rationale": "Screening found no usable evidence for this criterion.",
+                         "excerpts": [{"text": excerpts[ref]["excerpt"], "location": excerpts[ref]["location"]}
+                                      for ref in cited.get(question.criterion_id, []) if ref in excerpts]}
+                        for question in selection.questions]
+            drafts.append({
+                "action": "voice.clarifications", "approver_role": "recruiter", "application_id": application["id"],
+                "dedupe_key": f"clarify:{application['id']}:{decision['id']}:{result['id']}",
+                "summary": f"{len(selection.questions)} follow-up question{'s' if len(selection.questions) != 1 else ''} for {application['name']}",
+                "payload": {"decision_id": decision["id"], "result_id": result["id"], "not_asked": selection.not_asked,
+                            "questions": [question.__dict__ for question in selection.questions]},
+                "evidence": evidence})
+    for application_id, key, reason in failures:
+        record_failed_clarification(database, opening_id, application_id, key, reason, shadow)
+    return write_proposals(database, opening_id, "clarification", shadow, drafts)
+
+
+def record_failed_clarification(database, opening_id, application_id, dedupe_key, reason, shadow):
+    """Store a failed `voice.clarifications` proposal, once, so the recruiter sees why no follow-ups were prepared.
+
+    It is not pending, so it blocks nothing and is not in the inbox. The reason is the error type only, never its text."""
+    with database.connect(write=True) as connection:
+        if connection.execute("SELECT 1 FROM agent_proposals WHERE dedupe_key = ?", (dedupe_key,)).fetchone():
+            return
+        connection.execute(
+            """INSERT INTO agent_proposals (id, opening_id, application_id, agent, action, approver_role, dedupe_key, summary,
+                   payload, evidence, flags, shadow, status, last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (identifier(), opening_id, application_id, "clarification", "voice.clarifications", "recruiter", dedupe_key,
+             "Follow-up questions could not be prepared", encode({}), encode([]), encode([]), int(shadow), "failed",
+             f"The follow-up questions could not be prepared ({reason}). The round uses the core questions only.", timestamp()))
+
+
 def _lazy(module, name):
     """These planners import this module's helpers, so they load on first use."""
     def planner(database, opening_id, shadow):
@@ -316,7 +388,7 @@ plan_answer_review = _lazy("answer_review", "plan_answer_review")
 plan_scheduling = _lazy("interviews", "plan_scheduling")
 plan_briefs = _lazy("briefs", "plan_briefs")
 PLANNERS = {"job_setup": plan_job_setup, "assessment_design": plan_assessment_design, "resume_check": plan_resume_check, "screening": plan_screening, "communication": plan_communication, "answer_review": plan_answer_review, "scheduling": plan_scheduling,
-            "decision_brief": plan_briefs}
+            "decision_brief": plan_briefs, "clarification": plan_clarifications}
 
 
 # ---- the loop --------------------------------------------------------------------------------------------------------------
