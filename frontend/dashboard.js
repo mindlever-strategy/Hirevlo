@@ -677,6 +677,54 @@ function competencyEditor(initial) {
   return { editor, read };
 }
 
+// Criterion ids follow the backend: mandatory-N and competency-N, numbered by position.
+function guideCriteria(profile) {
+  return [
+    ...profile.mandatory.map((label, index) => ({ id: "mandatory-" + (index + 1), label, kind: "Mandatory" })),
+    ...profile.competencies.map((item, index) => ({ id: "competency-" + (index + 1), label: item.name, kind: "Competency" })),
+  ].filter(item => item.label);
+}
+
+function guideEditor(version) {
+  const profile = version.profile;
+  const guide = profile.evidence_guide || [];
+  const criteria = guideCriteria(profile);
+  const editor = node("fieldset", null, { class: "profile-group" });
+  editor.append(node("legend", "Evidence guide"), node("p",
+    "For each criterion, list other wordings that would show it (one per line, up to 12) and one factual question to ask a " +
+    "candidate when the resume is silent. Leave both empty to skip a criterion.", { class: "muted" }));
+  const issues = (version.approval_issues || []).filter(issue => issue.startsWith("Evidence guide"));
+  if (issues.length) editor.append(list(issues.map(issue => node("span", issue)), ""));
+  if (!criteria.length) editor.append(node("p", "Add mandatory qualifications or competencies to write a guide.", { class: "muted" }));
+  const rows = criteria.map((criterion, index) => {
+    const entry = guide.find(item => item.criterion_id === criterion.id && item.label === criterion.label) || {};
+    const wordings = textArea("guide_wordings_" + index, criterion.kind + ": " + criterion.label + " — equivalent wordings (one per line)",
+      (entry.equivalents || []).join("\n"), { optional: true, limit: 6000 });
+    const prompt = field("guide_prompt_" + index, "Question to ask when the resume is silent", { optional: true });
+    const promptInput = prompt.querySelector("input");
+    promptInput.value = entry.prompt || "";
+    promptInput.maxLength = 300;
+    editor.append(wordings, prompt);
+    return criterion;
+  });
+  // Entries that no longer match a criterion stay visible through the issues above and are kept so they can be fixed.
+  const orphans = guide.filter(item => !criteria.some(criterion => criterion.id === item.criterion_id && criterion.label === item.label));
+  function read(body, edited) {
+    // Re-bind each row to its criterion's position in the edited lists, matching by label.
+    const current = guideCriteria(edited);
+    const result = [];
+    rows.forEach((criterion, index) => {
+      const equivalents = (body["guide_wordings_" + index] || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 12);
+      const prompt = (body["guide_prompt_" + index] || "").trim();
+      if (!equivalents.length && !prompt) return;
+      const moved = current.find(item => item.label === criterion.label && item.kind === criterion.kind);
+      result.push({ criterion_id: (moved || criterion).id, label: criterion.label, equivalents, prompt });
+    });
+    return [...result, ...orphans];
+  }
+  return { editor, read };
+}
+
 function editProfile(version, base) {
   const profile = version.profile;
   const controls = profileFields.map(([key, label]) => textArea(
@@ -704,7 +752,8 @@ function editProfile(version, base) {
     answer.querySelector("input").value = item.answer;
     clarifications.append(answer);
   });
-  const fields = [...controls, weights.editor, policy];
+  const guide = guideEditor(version);
+  const fields = [...controls, weights.editor, guide.editor, policy];
   if (profile.clarifications.length) fields.push(clarifications);
   fields.push(field("justification", "Reason for saving this draft"));
   return form(fields, "Save draft edits", async (body) => {
@@ -712,6 +761,7 @@ function editProfile(version, base) {
       key, lineFields.has(key) ? body[key].split(/\r?\n/).map(line => line.trim()).filter(Boolean) : body[key],
     ]));
     edited.competencies = weights.read();
+    edited.evidence_guide = guide.read(body, edited);
     edited.clarifications = profile.clarifications.map((item, index) => ({ ...item, answer: body["answer_" + index] }));
     edited.screening_policy = {
       shortlist_min_score: Number(body.shortlist_min_score), minimum_coverage: Number(body.minimum_coverage),
@@ -733,6 +783,12 @@ function profileSummary(profile) {
   if (profile.competencies.length) {
     summary.append(node("dt", "Competencies"), node("dd", profile.competencies
       .map(item => item.name + " · " + item.weight + "% · " + item.evidence).join("\n")));
+  }
+  const guided = (profile.evidence_guide || []).filter(item => item.equivalents.length || item.prompt);
+  if (guided.length) {
+    summary.append(node("dt", "Evidence guide"), node("dd", guided.map(item => item.label +
+      (item.equivalents.length ? "\nAlso counts: " + item.equivalents.join("; ") : "") +
+      (item.prompt ? "\nAsk: " + item.prompt : "")).join("\n\n")));
   }
   if (profile.clarifications.length) {
     summary.append(node("dt", "Clarifications"), node("dd", profile.clarifications

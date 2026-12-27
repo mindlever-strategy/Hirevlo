@@ -174,6 +174,10 @@ def erase_candidate(database, application_id, actor, *, provider=None, record=Tr
         connection.execute(f"DELETE FROM model_calls WHERE operation_id IN (SELECT operation_id FROM tasks WHERE application_id IN ({marks}))", ids)
         connection.execute(f"""DELETE FROM model_calls WHERE operation_id IN (SELECT a.operation_id FROM assessment_analysis a
             JOIN assessment_sessions s ON s.id = a.session_id WHERE s.application_id IN ({marks}))""", ids)
+        # Follow-up findings hold a transcript quote. The frozen question set is a column of the session row and
+        # the approved proposal goes with erase_proposals below, so both are removed with their owners.
+        connection.execute(f"""DELETE FROM clarification_findings WHERE session_id IN (
+            SELECT id FROM assessment_sessions WHERE application_id IN ({marks}))""", ids)
         connection.execute(f"""UPDATE assessment_finalist_approvals SET justification = ? WHERE id IN (
             SELECT f.approval_id FROM assessment_finalists f JOIN assessment_sessions s ON s.id = f.session_id
             WHERE s.application_id IN ({marks}))""", (REDACTED_REASON, *ids))

@@ -375,6 +375,36 @@ def _content_apply(services, actor, proposal, payload, reason):
     return {"as_draft": bool(payload.get("as_draft"))}
 
 
+# ---- clarification questions -----------------------------------------------------------------------------------------------
+
+def _clarifications_current(connection, opening, application, proposal):
+    from ..plans import shortlist_decision
+    payload = proposal["payload"]
+    decision = shortlist_decision(connection, opening, application)
+    result = latest_result(connection, application["id"])
+    return (decision is not None and decision["id"] == payload["decision_id"] and result is not None and result["id"] == payload["result_id"]
+            and decision["screening_result_id"] == result["id"]
+            and connection.execute("SELECT 1 FROM assessment_sessions WHERE application_id = ?", (application["id"],)).fetchone() is None)
+
+
+def _clarifications_edit(payload, changes):
+    """Recruiters may only take questions out. The approved wording is never changed."""
+    remove = changes.get("remove") if set(changes) == {"remove"} else None
+    if not isinstance(remove, list) or not all(isinstance(item, str) for item in remove):
+        raise WorkflowError(422, "You can only remove questions. The wording cannot be changed.")
+    known = {item["criterion_id"] for item in payload["questions"]}
+    if set(remove) - known:
+        raise WorkflowError(422, "One of the questions to remove is not in this set.")
+    kept = [item for item in payload["questions"] if item["criterion_id"] not in remove]
+    if not kept:
+        raise WorkflowError(422, "Keep at least one question, or discard this proposal instead.")
+    return payload | {"questions": kept}
+
+
+register(Action("voice.clarifications", "recruiter", "Follow-up questions", _clarifications_current,
+                lambda connection, opening, application, proposal: proposal.get("status") == "approved",
+                # The approved final_payload on the proposal is the record. The session copies it when it is created.
+                lambda services, actor, proposal, payload, reason: None, edit=_clarifications_edit))
 register(Action("job.criteria", "hiring_manager", "Role criteria", _criteria_current,
                 lambda connection, opening, application, proposal: (row := _criteria(connection, opening, proposal["payload"]["criteria_id"]))
                 is not None and row["approved_at"] is not None, _criteria_apply, edit=_as_draft, bulk=False))

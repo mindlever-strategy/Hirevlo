@@ -47,6 +47,7 @@
 .portal-recording button { justify-self: center; min-height: 39px; padding: var(--space-10) var(--space-20); }
 .portal-recording audio, .portal-review-list audio { width: min(100%, 410px); margin: var(--space-8) 0 var(--space-2); }
 .portal-review-list { display: grid; gap: var(--space-12); }
+.portal-review-subheading { margin: var(--space-8) 0 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--n-800); line-height: 1.4; }
 .portal-review-answer { border: 1px solid var(--n-150); border-radius: var(--radius-12); padding: var(--space-12); display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: var(--space-8) var(--space-12); }
 .portal-review-answer p { grid-column: 1 / -1; margin: 0; font-size: var(--fs-base); }
 .portal-review-heading { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: var(--space-10); }

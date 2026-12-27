@@ -1,0 +1,38 @@
+# Serve at https://hirevlo.blaiselogic.com/robots.txt
+User-agent: *
+Allow: /
+Disallow: /app
+Disallow: /trial
+
+# AI search and answer engines: allowed on public pages
+User-agent: GPTBot
+Allow: /
+Disallow: /app
+Disallow: /trial
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /app
+Disallow: /trial
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /app
+Disallow: /trial
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /app
+Disallow: /trial
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /app
+Disallow: /trial
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /app
+Disallow: /trial
+
+Sitemap: https://hirevlo.blaiselogic.com/sitemap.xml

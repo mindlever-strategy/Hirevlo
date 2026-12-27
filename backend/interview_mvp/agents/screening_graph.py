@@ -34,6 +34,8 @@ SYSTEM = (
     "Allowed outcomes are met, partially_met, demonstrated_gap and insufficient_evidence. "
     "Use demonstrated_gap only when an evidence item explicitly states that the qualification is absent; "
     "silence and uncertainty are insufficient_evidence. Cite only evidence ids that the tools returned. "
+    "Each criterion may list equivalents, other wordings, titles or activities that also show it; search for them too, and when a finding relies on "
+    "the label or one of them, set matched to that exact wording (null otherwise). Equivalents never turn silence into a gap. "
     "Do not score or recommend a disposition. When you have checked every criterion, call submit_findings once, "
     "alone, with exactly one finding per criterion."
 )

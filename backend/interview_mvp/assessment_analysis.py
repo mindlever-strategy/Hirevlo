@@ -33,7 +33,7 @@ class AssessmentWorker:
         now = self.clock()
         with self.database.connect(write=True) as connection:
             row = connection.execute("""SELECT a.*, s.application_id, s.opening_id, s.assessment_id, s.decision_id,
-                    r.mime_type, r.digest, v.questions, v.criteria_id, s.question_plan
+                    r.mime_type, r.digest, v.questions, v.criteria_id, s.question_plan, s.clarifications
                 FROM assessment_analysis a JOIN assessment_sessions s ON s.id = a.session_id
                 JOIN assessment_answers r ON r.session_id = a.session_id AND r.question_index = a.question_index
                 JOIN assessment_versions v ON v.id = s.assessment_id JOIN openings o ON o.id = s.opening_id
@@ -71,13 +71,21 @@ class AssessmentWorker:
                 (row["session_id"], row["question_index"]))) if row["phase"] == "transcribe" else b""
             return work
 
-    def _finish(self, work, changes, *, event=None):
+    def _finish(self, work, changes, *, event=None, finding=None):
         changes = dict(changes) | {"lease_token": None, "lease_until": None}
         with self.database.connect(write=True) as connection:
             values = list(changes.values())
             updated = connection.execute("UPDATE assessment_analysis SET " + ", ".join(key + " = ?" for key in changes) +
                                          " WHERE session_id = ? AND question_index = ? AND lease_token = ?",
                                          (*values, work["session_id"], work["question_index"], work["lease_token"]))
+            if updated.rowcount and finding:
+                # A follow-up finding is stored apart from the core score columns, in the same transaction as the row's completion.
+                connection.execute("""INSERT INTO clarification_findings (session_id, question_index, criterion_id, outcome, quote, rationale, model_id, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, question_index) DO UPDATE SET criterion_id = excluded.criterion_id,
+                    outcome = excluded.outcome, quote = excluded.quote, rationale = excluded.rationale, model_id = excluded.model_id,
+                    created_at = excluded.created_at""",
+                    (work["session_id"], work["question_index"], finding["criterion_id"] or "", finding["outcome"], finding["quote"],
+                     finding["rationale"], finding["model_id"], timestamp()))
             if updated.rowcount and event:
                 audit(connection, work["opening_id"], "system:assessment-worker", event, "Assessment answer processing",
                       None, {"session_id": work["session_id"], "question_index": work["question_index"],
@@ -113,6 +121,8 @@ class AssessmentWorker:
                 else:
                     self._finish(work, {"status": "queued", "phase": "evaluate", "cleanup_needed": 0, "next_at": 0,
                                         "failures": 0, "last_error": None})
+            elif phase == "evaluate" and work["question_index"] >= len(json.loads(work["questions"])):
+                self._evaluate_follow_up(work)
             elif phase == "evaluate":
                 transcript = work["transcript"] or ""
                 question = planned_questions(work["questions"], work["question_plan"])[work["question_index"]]
@@ -147,7 +157,47 @@ class AssessmentWorker:
         return True
 
 
-def _analysis_rows(connection, session_id):
+    def _evaluate_follow_up(self, work):
+        """Judge a follow-up answer against its criterion. The result goes to clarification_findings and never to the score."""
+        transcript = work["transcript"] or ""
+        extra = json.loads(work["clarifications"] or "[]")
+        item = extra[work["question_index"] - len(json.loads(work["questions"]))]
+        if transcript.strip():
+            evaluate = getattr(self.evaluator, "follow_up", None)
+            if evaluate is None:
+                raise RuntimeError("No follow-up evaluator is configured.")
+            with model_context(self.database, work["opening_id"], work["operation_id"], "clarification_evaluation"):
+                found = evaluate(item["prompt"], item.get("rubric") or "", transcript)
+            # The quote rule is enforced here as well, whatever the evaluator returned.
+            quote = (found.quote or "").strip()
+            if quote and " ".join(quote.casefold().split()) in " ".join(transcript.casefold().split()):
+                outcome, rationale = found.outcome, found.rationale
+            else:
+                quote, outcome, rationale = None, "unclear", found.rationale if found.outcome == "unclear" else \
+                    "The evaluation did not cite text from the transcript, so a person should read the answer."
+            finding = {"criterion_id": item.get("criterion_id"), "outcome": outcome, "quote": quote or None,
+                       "rationale": rationale, "model_id": found.model_id}
+        else:
+            finding = {"criterion_id": item.get("criterion_id"), "outcome": "unclear", "quote": None,
+                       "rationale": "No reliable speech was transcribed. Listen to the recording.", "model_id": None}
+        self._finish(work, {"status": "completed", "phase": "done", "evaluation": None, "score": None,
+                            "requires_review": int(bool(work["transcription_review"])), "model_id": finding["model_id"],
+                            "completed_at": timestamp(), "next_at": 0, "failures": 0, "last_error": None},
+                     event="assessment.answer_evaluated", finding=finding)
+
+
+def _analysis_rows(connection, session_id, *, follow_ups=False):
+    """Per-answer analysis. Follow-up answers (indexes after the core questions) are left out unless asked for,
+    so scoring, comparison, briefs and answer review only ever see core answers."""
+    rows = _all_analysis_rows(connection, session_id)
+    if follow_ups:
+        return rows
+    core = json.loads(one(connection, """SELECT v.questions FROM assessment_sessions s JOIN assessment_versions v ON v.id = s.assessment_id
+                                         WHERE s.id = ?""", (session_id,))["questions"])
+    return [row for row in rows if row["question_index"] < len(core)]
+
+
+def _all_analysis_rows(connection, session_id):
     written = connection.execute("""SELECT a.*, s.username reviewer FROM assessment_text_answers a
         LEFT JOIN staff s ON s.id=a.reviewer_id WHERE session_id=? ORDER BY question_index""", (session_id,)).fetchall()
     if written:
@@ -199,7 +249,22 @@ def _comparison(connection, opening, round_id=None, *, members=None):
         missed = sorted(set(range(len(questions))) - {answer["question_index"] for answer in answers}) if session["submitted_at"] and timed else []
         ready = bool(session["submitted_at"]) and len(scores) + len(missed) == len(questions) and all(score is not None for score in scores)
         score = round(sum(scores) / len(questions), 2) if ready else None
+        # Follow-up answers are reported apart and never enter the score, ranking, readiness or snapshot.
+        found = {row["question_index"]: row for row in connection.execute(
+            "SELECT * FROM clarification_findings WHERE session_id = ?", (session["id"],))}
+        given = {row["question_index"]: row for row in _analysis_rows(connection, session["id"], follow_ups=True)}
+        follow_ups = []
+        for offset, item in enumerate(json.loads(session["clarifications"] or "[]")):
+            index = len(questions) + offset
+            answer, finding = given.get(index), found.get(index)
+            follow_ups.append({"question_index": index, "criterion_id": item.get("criterion_id"), "label": item.get("label"),
+                               "prompt": item.get("prompt"),
+                               "unanswered": answer is None or not (answer["transcript"] or "").strip() and answer["status"] != "failed",
+                               "transcript": answer["transcript"] if answer else None,
+                               "outcome": finding["outcome"] if finding else None, "quote": finding["quote"] if finding else None,
+                               "rationale": finding["rationale"] if finding else None})
         candidates.append({"session_id": session["id"], "application_id": application["id"], "name": application["name"],
+                           "follow_ups": follow_ups,
                            "submitted_at": session["submitted_at"], "score": score, "answers": answers, "rank": None, "missed": missed,
                            "questions": planned_questions(published["questions"], session["question_plan"]),
                            "identity": identity_summary(connection, session, published),

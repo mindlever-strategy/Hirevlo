@@ -31,9 +31,45 @@ before they existed.
 | `answer_review` | A second score for flagged answers, marks for written work, the shortlist, round outcomes | The round's decider; hiring manager for voice | Only for scores and marks |
 | `scheduling` | Interview times that fit the panel, unconfirmed bookings, no-shows | Recruiter | None |
 | `decision_brief` | A cited brief for the final decision, and one for each interviewer | Nobody: it is for reading | LangGraph, read-only tools |
+| `clarification` | Up to three follow-up questions for a shortlisted candidate, about criteria the resume left unknown | Recruiter | None |
 
 The orchestrator (`orchestrator.py`) decides what is due. `proposals.py` holds the inbox and its rules, and `actions.py`
 connects each kind of proposal to the function that applies it.
+
+## Evidence guide and follow-up questions
+
+**Evidence guide.** While drafting a job profile, `job_setup` also drafts a guide entry for each mandatory qualification and
+competency: equivalent wordings, titles or activities that would show the criterion, and one factual question that asks for
+the missing evidence. Entries come from the job's own text, with no fixed list of terms for any domain. The hiring manager
+edits the guide in the profile editor and approves it with the profile. An approved guide is fixed for that profile version,
+and a revision starts with a copy. A prompt that asks about age, family status, religion, health, nationality or another
+personal characteristic is rejected. An entry that could not be drafted stays empty and never blocks approval. A profile
+approved without a guide screens and runs the voice round as before.
+
+Screening gets each entry as a reference. A finding that depends on it cites the resume excerpt and records which wording
+matched, and the recruiter sees both. Scores, coverage and recommendations are still computed by the same rules. A resume that
+says nothing about a criterion is recorded as insufficient evidence, never as a gap.
+
+**Follow-up questions.** When a recruiter records a shortlist decision, the `clarification` agent lists the unknowns: mandatory
+or competency criteria whose finding is insufficient or conflicting evidence and whose guide entry has a question. Met,
+partly met and demonstrated-gap criteria, and preferred qualifications, are never asked about. It uses no model. It proposes
+the approved questions of the unknowns, mandatory first and then by weight, at most three and never more than the voice round
+allows. The text is the approved text, so two candidates with the same unknowns get the same questions in the same order.
+Nothing about the candidate other than the unknowns is used.
+
+- The recruiter sees the set in Approvals with the cited evidence. They can approve it, remove questions or discard it. They
+  cannot change the wording. The candidate link cannot be issued while a set waits. With no unknowns, a discarded set, or a set
+  that could not be prepared (the reason is shown), the link is issued with the core questions only.
+- The candidate sees the core questions and then the approved follow-ups, labelled as follow-up questions about the
+  application, in one session with the same limits. The set is fixed once the session exists.
+- Follow-up answers are evaluated against their criterion and guide entry, with a quote from the transcript, and reviewers see
+  them in their own section. They are never part of the Finalists average or the recommendation, never lower a core score when
+  skipped, and never reject or advance anyone. If their transcription or evaluation fails, the answer is shown without an
+  evaluation.
+- Erasing a candidate deletes their follow-up sets, recordings, transcripts and evaluations.
+- Switches: the guide draft follows `job_setup` and the follow-up set follows `clarification`. With either `off` the app
+  behaves as before. Pausing stops new guides and sets, and `shadow` stores them for comparison and shows them to nobody.
+  Model calls for the guide and for follow-up evaluation appear in the usage and cost figures.
 
 ## What stays with people
 
@@ -82,6 +118,11 @@ What is already prepared can still be decided while the agents are paused. Pausi
    it needs the model's price in `INTERVIEW_MODEL_PRICING_JSON`. Repeat runs: answers differ from one run to the next.
    The gate fails on any serious miss, such as answering a question about pay or merging two people, and when fewer than
    80% of all checks pass.
+   The evidence guide and follow-up questions have their own eval, over made-up cases from several hiring domains:
+   `python -m interview_mvp.evals.guide --model MODEL_ID --runs 3 --max-usd 0.25`. It reports the share of
+   different-wording cases recognised, the share of silent cases wrongly recorded as a gap, and whether resumes that differ
+   only in personal characteristics get the same follow-up set. Like the others it is billed and stops starting cases at the
+   limit.
 2. Run it in `shadow` on the pilot opening and read what it stored.
 3. Move it to `propose` when the gate passes and the owner agrees. `scheduling` uses no model and can go straight to `propose`.
 
@@ -122,4 +163,4 @@ finished run deletes its own checkpoint.
 
 - The app knows its own calendar only. Interviewers confirm each time, and somebody still checks the outside calendar.
 - Files and links in take-home work are not opened by an agent.
-- Everything in the voice round is asked as published. There are no follow-up questions made up during it.
+- Everything in the voice round is asked as published, plus the approved follow-ups. No question is made up during the round.

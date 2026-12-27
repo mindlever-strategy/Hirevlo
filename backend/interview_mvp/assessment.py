@@ -100,6 +100,70 @@ def planned_questions(questions_json, plan_json):
     return [slot_variants(question)[min(choice, len(slot_variants(question)) - 1)] for question, choice in zip(questions, plan)]
 
 
+def core_count(version):
+    """How many questions every candidate in the round answers. Follow-ups come after these."""
+    return len(json.loads(version["questions"]))
+
+
+def follow_ups(session):
+    """The follow-up questions frozen on a session when it was created (none for most sessions)."""
+    try:
+        raw = session["clarifications"]
+    except (KeyError, IndexError):
+        return []
+    return json.loads(raw) if raw else []
+
+
+def session_questions(version, session):
+    """The core questions as this candidate sees them, then the approved follow-ups, each with its kind."""
+    core = [{"text": item["text"], "rubric": item["rubric"], "kind": "core"}
+            for item in planned_questions(version["questions"], session["question_plan"])]
+    extra = [{"text": item["prompt"], "rubric": item.get("rubric", ""), "kind": "followup",
+              "criterion_id": item.get("criterion_id"), "label": item.get("label")} for item in follow_ups(session)]
+    return core + extra
+
+
+def approved_clarifications(connection, application_id, decision_id, core):
+    """The questions of the recruiter-approved, non-shadow follow-up set for this shortlist decision (empty when none)."""
+    rows = connection.execute(
+        """SELECT payload, final_payload FROM agent_proposals WHERE application_id = ? AND action = 'voice.clarifications'
+           AND status = 'approved' AND shadow = 0 ORDER BY decided_at DESC, rowid DESC""", (application_id,)).fetchall()
+    for row in rows:
+        payload = json.loads(row["final_payload"] or row["payload"] or "{}")
+        if payload.get("decision_id") != decision_id:
+            continue
+        questions = [{key: item.get(key) for key in ("criterion_id", "label", "prompt", "rubric", "result_id", "guide_digest")}
+                     for item in payload.get("questions") or [] if isinstance(item, dict) and str(item.get("prompt") or "").strip()]
+        return questions[:max(0, min(3, MAX_QUESTIONS - core))]
+    return []
+
+
+def clarifications_pending(connection, application_id):
+    """Is a visible (non-shadow) follow-up set still waiting for a recruiter's decision?"""
+    return connection.execute(
+        "SELECT 1 FROM agent_proposals WHERE application_id = ? AND action = 'voice.clarifications' AND status = 'pending' AND shadow = 0",
+        (application_id,)).fetchone() is not None
+
+
+def clarification_state(connection, application_id):
+    """What the recruiter should see about follow-ups. Only 'pending' blocks the link; everything else issues core questions
+    (plus the approved set, if any). A failed set carries its reason."""
+    row = connection.execute(
+        """SELECT status, last_error, reason, payload, final_payload FROM agent_proposals
+           WHERE application_id = ? AND action = 'voice.clarifications' AND shadow = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1""",
+        (application_id,)).fetchone()
+    if row is None:
+        return {"status": "none"}
+    if row["status"] == "pending":
+        return {"status": "pending"}
+    if row["status"] == "approved":
+        payload = json.loads(row["final_payload"] or row["payload"] or "{}")
+        return {"status": "approved", "count": len(payload.get("questions") or [])}
+    if row["status"] == "failed":
+        return {"status": "failed", "reason": row["last_error"] or row["reason"] or "The follow-up questions could not be prepared. Core questions only."}
+    return {"status": "discarded" if row["status"] == "rejected" else "none"}
+
+
 def _starts(connection, session_id):
     return {row["question_index"]: row for row in connection.execute(
         "SELECT * FROM assessment_question_starts WHERE session_id = ?", (session_id,))}
@@ -138,7 +202,7 @@ def _answer_metadata(connection, session_id):
 
 def _public_session(connection, session, version, *, candidate=False):
     settings = version_settings(version)
-    questions = planned_questions(version["questions"], session["question_plan"])
+    questions = session_questions(version, session)
     reveal = settings["prep_seconds"] is not None and session["response_mode"] == "audio"
     starts = _starts(connection, session["id"]) if reveal else {}
     now = time.time()
@@ -146,6 +210,11 @@ def _public_session(connection, session, version, *, candidate=False):
     for index, question in enumerate(questions):
         start = starts.get(index)
         item = {"text": question["text"] if not (candidate and reveal and start is None) else None}
+        # Core questions carry no flag, so a session without follow-ups looks exactly as it did before this feature.
+        if question["kind"] == "followup":
+            item["kind"] = "followup"
+            if not candidate:
+                item |= {"criterion_id": question["criterion_id"], "criterion": question["label"]}
         if reveal:
             deadline = effective_deadline(connection, session["id"], index, settings, start) if start else None
             item |= {"started_epoch": start["started_epoch"] if start else None, "deadline_epoch": deadline,
@@ -199,6 +268,8 @@ def issue_voice_link(connection, opening, application, replace, lower_to=None):
         raise WorkflowError(409, "This assessment already has a completed or superseded session. Review the existing assessment before arranging reassessment.")
     if session and not replace:
         raise WorkflowError(409, "A candidate link already exists. Choose to replace it if needed.")
+    if clarifications_pending(connection, application_id):
+        raise WorkflowError(409, "Clarification questions for this candidate are waiting for approval in Approvals.")
     usage.check_can_invite(connection, opening, application)
     settings = version_settings(version)
     if lower_to is not None and settings["identity_mode"] != "photo":
@@ -217,11 +288,13 @@ def issue_voice_link(connection, opening, application, replace, lower_to=None):
     else:
         session_id = identifier()
         plan = [secrets.randbelow(len(slot_variants(question))) for question in json.loads(version["questions"])]
+        # The approved follow-up set is frozen on the session here. It stays NULL when there is none.
+        extra = approved_clarifications(connection, application_id, decision["id"], len(plan))
         connection.execute(
             """INSERT INTO assessment_sessions (id, opening_id, application_id, assessment_id, decision_id, token_digest, expires_at,
-                   created_at, question_plan, identity_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   created_at, question_plan, identity_mode, clarifications) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (session_id, opening_id, application_id, version["id"], decision["id"], token_digest(token), expires, timestamp(),
-             encode(plan), lower_to))
+             encode(plan), lower_to, encode(extra) if extra else None))
     return session_id, token, expires, version["id"]
 
 
@@ -245,7 +318,8 @@ class AudioAssessments:
                 if not reached(where, round_["id"]) and session is None:
                     continue
                 participant = {"application_id": application["id"], "name": application["name"],
-                               "eligible": reached(where, round_["id"]), "invitable": is_current(where, round_["id"]), "session": None}
+                               "eligible": reached(where, round_["id"]), "invitable": is_current(where, round_["id"]), "session": None,
+                               "follow_ups": clarification_state(connection, application["id"])}
                 if session is not None:
                     version = one(connection, "SELECT * FROM assessment_versions WHERE id = ?", (session["assessment_id"],))
                     participant["session"] = _public_session(connection, session, version) | {
@@ -490,7 +564,7 @@ class AudioAssessments:
         session, opening, _, version = cls._access(connection, token, mutable=True, browser=browser)
         if session["submitted_at"] or not session["consent_at"]:
             raise WorkflowError(409, "Accept recording consent before saving answers. Submitted assessments are locked.")
-        if not 0 <= question_index < len(json.loads(version["questions"])):
+        if not 0 <= question_index < core_count(version) + len(follow_ups(session)):
             raise WorkflowError(404, "Question not found.")
         require_identity_photos(connection, session, version)
         return session, opening, version
@@ -590,7 +664,7 @@ class AudioAssessments:
                 raise WorkflowError(409, "Accept the consent first. Submitted assessments are locked.")
             if kind == "answer_still":
                 require_identity_photos(connection, session, version)
-                if question_index is None or not 0 <= question_index < len(json.loads(version["questions"])):
+                if question_index is None or not 0 <= question_index < core_count(version) + len(follow_ups(session)):
                     raise WorkflowError(404, "Question not found.")
                 self._within_deadline(connection, session, version, question_index, grace=60)
                 if attempt_id and connection.execute("""SELECT 1 FROM identity_captures c JOIN capture_attempts a ON a.capture_id=c.id
@@ -626,8 +700,9 @@ class AudioAssessments:
                 settings = version_settings(version)
                 starts = _starts(connection, session["id"]) if settings["prep_seconds"] is not None and session["response_mode"] == "audio" else {}
                 # With timed questions, a question whose time ran out without an answer counts as unanswered.
+                # Only core questions are required. A follow-up the candidate skips never blocks submission.
                 done = all(index in saved or (index in starts and time.time() > effective_deadline(connection, session["id"], index, settings, starts[index]))
-                           for index in range(len(json.loads(version["questions"]))))
+                           for index in range(core_count(version)))
                 if not session["consent_at"] or not done:
                     raise WorkflowError(409, "Save an answer to every question before submitting.")
                 require_identity_photos(connection, session, version)
@@ -636,7 +711,8 @@ class AudioAssessments:
                 usage.record(connection, opening["id"], application["id"])
                 connection.execute("""INSERT INTO assessment_analysis (session_id, question_index, operation_id)
                     SELECT session_id, question_index, 'assessment:' || session_id || ':' || question_index
-                    FROM assessment_answers WHERE session_id = ? ON CONFLICT DO NOTHING""", (session["id"],))
+                    FROM assessment_answers WHERE session_id = ? ON CONFLICT DO NOTHING""",
+                    (session["id"],))   # follow-up answers get rows too. The worker evaluates them apart from the core score.
                 audit(connection, opening["id"], "candidate:assessment", "assessment.submitted", "Candidate submitted the completed assessment",
                       None, {"session_id": session["id"]}, application_id=session["application_id"])
                 if opening["candidate_access_mode"] == "email_code":
@@ -688,7 +764,7 @@ class AudioAssessments:
             if session["submitted_at"] or not (extra_seconds or extra_attempts):
                 raise WorkflowError(409, "Recover an unsubmitted assessment with an extension or an additional attempt.")
             if question_index is not None:
-                if not 0 <= question_index < len(json.loads(version["questions"])):
+                if not 0 <= question_index < core_count(version) + len(follow_ups(session)):
                     raise WorkflowError(404, "Question not found.")
                 previous = recovery_for(connection, session_id, question_index)
                 extension = previous["deadline_extension"] if previous else 0
